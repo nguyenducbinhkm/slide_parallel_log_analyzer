@@ -1,0 +1,93 @@
+% !TeX program = xelatex
+% File chung: trang bìa, thành viên, mục lục rồi \input 3 phần.
+%   phan1_tuan_tu.tex   -- Xử lý tuần tự
+%   phan2_song_song.tex -- Xử lý song song với OpenMP
+%   phan3_so_sanh.tex   -- So sánh tuần tự và song song
+% Biên dịch XeLaTeX 2 lần.
+\documentclass[aspectratio=169,11pt,xcolor={table}]{beamer}
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[utf8]{vietnam}
+\else
+  \usepackage{fontspec}
+  \setsansfont{Latin Modern Sans}
+  \setmainfont{Latin Modern Roman}
+  \setmonofont{Latin Modern Mono}     
+  \usepackage[vietnamese]{babel}
+\fi
+\usepackage{slide-theme}
+\usetheme{Madrid}
+\usecolortheme{default}
+\setbeamertemplate{blocks}[rounded][shadow=false]
+\setbeamertemplate{navigation symbols}{}
+\graphicspath{{./}}
+
+\title[Xử lý log: tuần tự và song song]
+{Xử Lý Và Thống Kê Log Hệ Thống}
+\subtitle{Tuần tự \textperiodcentered{} Song song với OpenMP \textperiodcentered{} So sánh hiệu năng}
+
+\author[Bình, Sáng]
+{\large Nguyễn Đức Bình \quad Nguyễn Đức Sáng}
+
+\institute[FaMI - HUST]
+{
+\large GVHD: \textit{(điền tên giảng viên)}
+}
+
+\date[\today]
+{}
+
+\IfFileExists{fami.png}{
+  \logo{}
+  \titlegraphic{\makebox[\textwidth][r]{\includegraphics[height=0.6cm]{fami.png}}}
+}{
+  \logo{}
+}
+
+% Header: thanh màu chủ đạo chạy hết chiều ngang, tiêu đề chữ trắng
+\setbeamertemplate{sidebar right}{}
+\setbeamercolor{ktmtframetitle}{fg=white,bg=accent}
+\setbeamertemplate{frametitle}{%
+  \nointerlineskip
+  \hbox to \paperwidth{%
+    \hskip-0.75cm
+    \begin{beamercolorbox}[wd=\paperwidth,leftskip=0.75cm,rightskip=0.75cm,sep=0pt,rounded=true,shadow=false]{ktmtframetitle}%
+      \vskip0.08cm
+      {\usebeamerfont{frametitle}\usebeamercolor[fg]{ktmtframetitle}\insertframetitle\par}%
+    \end{beamercolorbox}%
+    \hss
+  }%
+  \vskip0.15cm
+}
+
+\begin{document}
+
+\frame{\titlepage}
+
+\begin{frame}{Thành viên trong nhóm}
+  \begin{enumerate}
+    \item Nguyễn Đức Bình - 202418852
+    \item Nguyễn Đức Sáng - 202418979
+  \end{enumerate}
+\end{frame}
+
+\begin{frame}{Mục lục chung}
+  \small
+  \tableofcontents[hideallsubsections,sectionstyle=show]
+  \vskip0.4cm
+  \keymsg{Cùng một bài toán, cùng một hàm xử lý dòng (\sig{process_buffer}); chỉ khác \textbf{cách chia việc}: một luồng cho cả file, hay nhiều luồng cho nhiều chunk.}
+\end{frame}
+
+\input{phan1_tuan_tu.tex}
+\input{phan2_song_song.tex}
+\input{phan3_so_sanh.tex}
+
+\begin{frame}{Cảm ơn}
+  \centering
+  \vskip1.2cm
+  {\fontsize{26}{30}\selectfont\bfseries\color{accent}Cảm ơn thầy cô và các bạn\par}
+  \vskip0.4cm
+  {\large\color{accentdark}Hỏi -- đáp\par}
+\end{frame}
+
+\end{document}

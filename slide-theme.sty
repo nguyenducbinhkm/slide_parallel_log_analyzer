@@ -1,0 +1,170 @@
+% slide-theme.sty -- màu, hộp nội dung, khối code, TikZ, pgfplots dùng chung
+% cho slide "Xử lý và thống kê log hệ thống". Header/footer đặt trong slide.tex.
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesPackage{slide-theme}[2026/12/14 Log slide theme]
+
+\RequirePackage{array}
+\RequirePackage{booktabs}
+\RequirePackage{tabularx}
+\RequirePackage{pifont}
+\RequirePackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,calc,fit,backgrounds,shapes.geometric,decorations.pathreplacing}
+\RequirePackage[most]{tcolorbox}
+\RequirePackage{pgfplots}
+\pgfplotsset{compat=1.17}
+
+\usefonttheme{professionalfonts}
+\setbeamertemplate{navigation symbols}{}
+\setbeamersize{text margin left=0.75cm,text margin right=0.75cm}
+
+% ---------------------------------------------------------------- màu (chủ đạo xanh nước biển)
+\definecolor{ink}{HTML}{14202E}
+\definecolor{muted}{HTML}{5A6778}
+\definecolor{line}{HTML}{D3DCE7}
+\definecolor{panel}{HTML}{F2F6FB}
+\definecolor{accent}{HTML}{1F5FA8}      % xanh nước biển chủ đạo
+\definecolor{accentsoft}{HTML}{E1ECF8}
+\definecolor{accentdark}{HTML}{123E72}
+\definecolor{ocean}{HTML}{3D8BD9}       % xanh biển nhạt hơn, dùng cho chuỗi thứ hai
+\definecolor{oceansoft}{HTML}{EAF3FC}
+\definecolor{signal}{HTML}{B25E09}      % hổ phách: tuần tự, điểm nhấn
+\definecolor{signalsoft}{HTML}{FBEEDC}
+\definecolor{bad}{HTML}{B3261E}
+\definecolor{badsoft}{HTML}{FBE3E1}
+\definecolor{violet}{HTML}{5B4BB7}
+\definecolor{violetsoft}{HTML}{ECE9F8}
+
+\setbeamercolor{normal text}{fg=ink,bg=white}
+\setbeamercolor{structure}{fg=accent}
+\setbeamercolor{alerted text}{fg=signal}
+\setbeamercolor{frametitle}{fg=ink,bg=white}
+\setbeamercolor{footline}{fg=muted,bg=white}
+\setbeamercolor{itemize item}{fg=accent}
+\setbeamercolor{itemize subitem}{fg=muted}
+\setbeamercolor{enumerate item}{fg=accent}
+
+\setbeamerfont{frametitle}{size=\Large,series=\bfseries}
+\setbeamerfont{framesubtitle}{size=\scriptsize,series=\bfseries}
+\setbeamerfont{footline}{size=\tiny}
+\setbeamerfont{itemize/enumerate body}{size=\small}
+\setbeamerfont{itemize/enumerate subbody}{size=\footnotesize}
+
+\setbeamertemplate{itemize item}{\raisebox{0.15ex}{\color{accent}\rule{0.5em}{0.5em}}}
+\setbeamertemplate{itemize subitem}{\color{muted}--}
+\setbeamertemplate{enumerate item}{\color{accent}\bfseries\insertenumlabel.}
+
+% ---------------------------------------------------------------- thông tin chung
+\newcommand{\ktmtcourse}{Lập trình song song}   % sửa lại đúng tên môn học
+\newcommand{\ktmtproject}{Chương trình xử lý và thống kê log hệ thống (C++17 + OpenMP)}
+\newcommand{\ktmtpart}{}
+\newcommand{\setpart}[1]{\renewcommand{\ktmtpart}{#1}}
+
+
+% ---------------------------------------------------------------- trang mở phần
+\newcommand{\partlabel}{}
+\newcommand{\sectionlabel}[1]{\renewcommand{\partlabel}{#1}}
+\AtBeginSection[]{%
+  \begingroup
+  \setbeamertemplate{footline}{}
+  \begin{frame}[plain,noframenumbering]
+    \begin{tikzpicture}[remember picture,overlay]
+      \fill[panel] (current page.north west) rectangle (current page.south east);
+      \fill[accent] (current page.north west) rectangle ([xshift=0.32cm]current page.south west);
+    \end{tikzpicture}
+    \vskip1.2cm
+    {\color{accent}\small\bfseries\MakeUppercase{\ktmtpart}\par}
+    \vskip0.2cm
+    {\fontsize{12}{14}\selectfont\bfseries\color{signal}\partlabel\par}
+    \vskip0.1cm
+    {\fontsize{24}{28}\selectfont\bfseries\color{ink}\insertsectionhead\par}
+  \end{frame}
+  \endgroup
+}
+\setbeamertemplate{section in toc}{\leavevmode\inserttocsection\par\vskip1pt}
+\setbeamercolor{section in toc}{fg=ink}
+\setbeamercolor{section in toc shaded}{fg=muted!70}
+
+% ---------------------------------------------------------------- hộp nội dung
+\newtcolorbox{keybox}{enhanced,colback=accentsoft,colframe=accentsoft,
+  borderline west={3pt}{0pt}{accent},arc=2pt,boxrule=0pt,
+  left=8pt,right=8pt,top=3pt,bottom=3pt,fontupper=\small}
+\newcommand{\keymsg}[1]{\begin{keybox}#1\end{keybox}}
+
+\newtcolorbox{notebox}{enhanced,colback=signalsoft,colframe=signalsoft,
+  borderline west={3pt}{0pt}{signal},arc=2pt,boxrule=0pt,
+  left=8pt,right=8pt,top=3pt,bottom=3pt,fontupper=\footnotesize}
+\newcommand{\notemsg}[1]{\begin{notebox}#1\end{notebox}}
+
+\newtcolorbox{card}[2][]{enhanced,colback=white,colframe=line,boxrule=0.6pt,arc=3pt,
+  left=6pt,right=6pt,top=1pt,bottom=3pt,toptitle=2pt,bottomtitle=0pt,
+  before skip=2pt,after skip=3pt,
+  title={#2},coltitle=accent,colbacktitle=white,fonttitle=\small\bfseries,
+  titlerule=0pt,fontupper=\footnotesize,#1}
+
+\newcommand{\bignum}[2]{%
+  \begin{tcolorbox}[enhanced,colback=panel,colframe=panel,arc=3pt,boxrule=0pt,
+    left=4pt,right=4pt,top=5pt,bottom=5pt,halign=center]
+    {\fontsize{18}{20}\selectfont\bfseries\color{accent}#1\par}
+    \vskip2pt{\scriptsize\color{muted}#2\par}
+  \end{tcolorbox}}
+
+% Khối mã nguồn (frame chứa khối này phải có tùy chọn [fragile])
+\newtcblisting{code}[1][]{enhanced,listing only,colback=panel,colframe=line,
+  boxrule=0.5pt,arc=2pt,left=5pt,right=4pt,top=1pt,bottom=1pt,
+  listing options={language=C++,basicstyle=\ttfamily\scriptsize,
+    keywordstyle=\color{accentdark}\bfseries,commentstyle=\color{muted}\itshape,
+    stringstyle=\color{signal},columns=fullflexible,keepspaces=true,
+    showstringspaces=false,morekeywords={omp,parallel,single,for,schedule,static,
+    num_threads,shared,default,none,size_t,string_view}},#1}
+
+% ---------------------------------------------------------------- tiện ích chữ
+\newcommand{\sig}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\yes}{\textcolor{accent}{\ding{51}}}
+\newcommand{\no}{\textcolor{bad}{\ding{55}}}
+\newcommand{\muted}[1]{\textcolor{muted}{#1}}
+\newcolumntype{C}[1]{>{\centering\arraybackslash}p{#1}}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{R}[1]{>{\raggedleft\arraybackslash}p{#1}}
+\newcommand{\hd}[1]{\textbf{\color{accentdark}#1}}
+\renewcommand{\arraystretch}{1.22}
+% Bảng có khung: đường kẻ xanh nhạt, hàng tiêu đề tô nền accentsoft
+\setlength{\arrayrulewidth}{0.5pt}
+\arrayrulecolor{accent!50}
+
+% ---------------------------------------------------------------- TikZ styles
+\tikzset{
+  blk/.style={draw=line,line width=0.7pt,fill=white,rounded corners=2pt,
+    align=center,font=\footnotesize,inner sep=4pt},
+  blkacc/.style={blk,draw=accent,fill=accentsoft,line width=0.9pt},
+  blksig/.style={blk,draw=signal,fill=signalsoft,line width=0.9pt},
+  blkoce/.style={blk,draw=ocean,fill=oceansoft,line width=0.9pt},
+  blkvio/.style={blk,draw=violet,fill=violetsoft,line width=0.9pt},
+  blkmut/.style={blk,draw=line,fill=panel,text=muted},
+  zone/.style={draw=line,dashed,line width=0.7pt,rounded corners=4pt},
+  arr/.style={-{Stealth[length=5pt,width=4pt]},line width=0.8pt,color=muted},
+  arracc/.style={arr,color=accent},
+  arrsig/.style={arr,color=signal},
+  lab/.style={font=\scriptsize,text=muted,align=center},
+}
+
+% Ô bảng
+\newcommand{\cs}[1]{\cellcolor{accentsoft}\textbf{#1}}
+\newcommand{\cst}[1]{\cellcolor{badsoft}\textbf{\color{bad}#1}}
+
+% ---------------------------------------------------------------- pgfplots
+\pgfplotsset{
+  slidechart/.style={
+    width=7.4cm,height=5.0cm,
+    axis line style={line},
+    tick style={line},
+    tick label style={font=\scriptsize,text=muted},
+    label style={font=\scriptsize,text=muted},
+    title style={font=\small\bfseries,text=ink},
+    ymajorgrids,grid style={line,dashed},
+    legend style={font=\tiny,draw=none,fill=white,fill opacity=0.85,text opacity=1},
+    legend cell align=left,
+    enlarge x limits=0.15,
+  },
+}
+
+\endinput

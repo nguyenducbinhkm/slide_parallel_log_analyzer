@@ -1,0 +1,293 @@
+% !TeX root = slide.tex
+% Phần 3: So sánh tuần tự và song song -- được \input trong slide.tex
+
+% =====================================================================
+%  PHẦN 3 -- SO SÁNH TUẦN TỰ VÀ SONG SONG
+% =====================================================================
+\setpart{Phần 3 / 3}
+\sectionlabel{Phần 3}
+\section{PHẦN 3 -- So sánh tuần tự và song song}
+\subsection{Thiết lập phép đo}
+
+\begin{frame}{Điều kiện so sánh}
+  \begin{columns}[T,onlytextwidth]
+    \column{0.52\textwidth}
+      \footnotesize
+      \renewcommand{\arraystretch}{1.12}
+      \begin{tabular}{|l|L{5.0cm}|}\hline
+        \rowcolor{accentsoft}\hd{Mục} & \hd{Giá trị}\\
+        \hline
+        File log & \sig{synthetic_1e6_uniform_seed42.log}\\ \hline
+        Kích thước & 106,1 MB -- 1\,000\,000 dòng\\ \hline
+        Nội dung & 990\,099 dòng hợp lệ, 9\,901 dòng lỗi (1\%)\\ \hline
+        Cấu hình & \sig{seq}; \sig{par} với $p = 1, 2, 4, 8$\\ \hline
+        Lặp & 1 lần khởi động (bỏ) + 5 lần đo, lấy \textbf{trung vị}\\ \hline
+        Máy & Intel Core i5-5200U, 2 nhân / 4 luồng\\ \hline
+        Build & Release, MinGW g++, liên kết tĩnh\\ \hline
+      \end{tabular}
+    \column{0.45\textwidth}
+      \begin{card}{Hai loại thời gian (\sig{timing_ms})}
+        \textbf{Tính toán} \sig{compute} $=$ \sig{parse_count} $+$ \sig{merge} $+$ \sig{topk} $+$ \sig{window}\\
+        \muted{không gồm đọc và ghi file -- dùng làm chỉ số chính}\\[3pt]
+        \textbf{Toàn bộ} \sig{total}: cả chương trình
+      \end{card}
+      \begin{card}{Cùng tham số cho mọi lần chạy}
+        \sig{--format json --quiet --max-warnings 0}, \sig{k=10}, cửa sổ 1 phút, 1 chunk / luồng.\\
+        \textbf{Chỉ thay đổi cách thực thi.}
+      \end{card}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Các chỉ số dùng để đánh giá}
+  \begin{columns}[T,onlytextwidth]
+    \column{0.48\textwidth}
+      \begin{card}{Speedup và hiệu suất}
+        \[ S(p) = \frac{T_{\text{seq}}}{T_{p}} \qquad E(p) = \frac{S(p)}{p} \]
+        $S>1$: song song nhanh hơn. Lý tưởng $S = p$, $E = 1$.
+      \end{card}
+      \begin{card}{Karp--Flatt (phần tuần tự đo được)}
+        \[ e = \frac{1/S - 1/p}{1 - 1/p} \]
+        $e$ tăng theo $p$ $\to$ chi phí song song (gộp, điều phối) tăng.
+      \end{card}
+    \column{0.48\textwidth}
+      \begin{card}{Định luật Amdahl}
+        \[ S_{\max}(p) = \frac{1}{s + (1-s)/p} \]
+        $s$: tỉ lệ thời gian không song song hóa. Ở đây
+        $s = 1 - \dfrac{T_{\text{compute}}}{T_{\text{total}}}\Big|_{\text{seq}} = 1 - \dfrac{781{,}9}{937{,}0} \approx 0{,}17$
+      \end{card}
+      \begin{card}{Độ ổn định}
+        Hệ số biến thiên $CV = \sigma / \mu$ của 5 lần đo; $CV > 10\%$ $\to$ phép đo bị nhiễu.
+      \end{card}
+  \end{columns}
+\end{frame}
+
+\subsection{Kết quả đo}
+
+\begin{frame}{Thời gian tính toán theo số luồng}
+  \begin{columns}[c,onlytextwidth]
+    \column{0.58\textwidth}
+      \centering
+      \begin{tikzpicture}
+        \begin{axis}[slidechart,width=8.4cm,height=5.6cm,
+          ybar,bar width=0.62cm,
+          xtick={0,1,2,3,4},
+          xticklabels={seq,{$p=1$},{$p=2$},{$p=4$},{$p=8$}},
+          ymin=0,ymax=1000,
+          ylabel={ms (trung vị)},
+          title={Thời gian tính toán \sig{compute}},
+          nodes near coords,
+          nodes near coords style={font=\tiny,text=ink},
+          every node near coord/.append style={/pgf/number format/fixed,/pgf/number format/precision=0}]
+          \addplot[fill=signal!75,draw=signal,bar shift=0pt] coordinates {(0,781.9)};
+          \addplot[fill=accent!80,draw=accent,bar shift=0pt] coordinates {(1,866.9) (2,623.2) (3,449.7) (4,463.2)};
+        \end{axis}
+      \end{tikzpicture}
+    \column{0.40\textwidth}
+      \bignum{782 $\to$ 450 ms}{tuần tự $\to$ song song 4 luồng}
+      \vskip0.1cm
+      \begin{itemize}\setlength\itemsep{2pt}\small
+        \item Thanh thấp hơn $=$ nhanh hơn.
+        \item Tốt nhất ở $p=4$ $=$ số luồng phần cứng.
+        \item $p=8$ không nhanh hơn $p=4$.
+        \item $p=1$ chậm hơn \sig{seq} $\approx 11\%$.
+      \end{itemize}
+  \end{columns}
+  \vskip0.1cm
+  {\scriptsize\muted{File 106,1 MB, 1 triệu dòng; trung vị 5 lần đo. Chỉ số: thời gian tính toán (không gồm đọc/ghi file).}}
+\end{frame}
+
+\begin{frame}{Speedup đạt được khi tăng số luồng}
+  \begin{columns}[c,onlytextwidth]
+    \column{0.58\textwidth}
+      \centering
+      \begin{tikzpicture}
+        \begin{axis}[slidechart,width=8.4cm,height=5.8cm,
+          xmode=log,log basis x=2,
+          xtick={1,2,4,8},xticklabels={1,2,4,8},
+          xlabel={số luồng $p$},ylabel={speedup $S(p)$},
+          ymin=0,ymax=4.5,enlarge x limits=0.08,
+          title={Speedup so với tuần tự},
+          legend pos=north west]
+          \addplot[muted,dashed,line width=0.9pt] coordinates {(1,1) (2,2) (4,4) (8,8)};
+          \addlegendentry{lý tưởng $S=p$}
+          \addplot[violet,dotted,line width=1.1pt,mark=none] coordinates {(1,1) (2,1.715) (4,2.668) (8,3.70)};
+          \addlegendentry{giới hạn Amdahl ($s=0{,}17$)}
+          \addplot[accent,line width=1.4pt,mark=*,mark size=1.8pt] coordinates {(1,0.90) (2,1.25) (4,1.74) (8,1.69)};
+          \addlegendentry{tính toán}
+          \addplot[signal,line width=1.1pt,mark=square*,mark size=1.6pt] coordinates {(1,0.96) (2,1.29) (4,1.68) (8,1.62)};
+          \addlegendentry{toàn bộ}
+        \end{axis}
+      \end{tikzpicture}
+    \column{0.40\textwidth}
+      \bignum{1,74$\times$}{speedup tính toán tốt nhất ($p=4$)}
+      \vskip0.1cm
+      \small
+      \begin{itemize}\setlength\itemsep{2pt}
+        \item $S(p)>1$ từ $p=2$.
+        \item Cách xa đường lý tưởng và cả giới hạn Amdahl.
+        \item Sau $p=4$ đường đi ngang, rồi giảm nhẹ.
+      \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Bảng kết quả chi tiết}
+  \centering\small
+  \begin{tabular}{|l|r|r|r|r|r|r|c|}\hline
+    \rowcolor{accentsoft}\hd{Cấu hình} & \hd{$T$ toàn bộ} & \hd{$T$ tính toán} & \hd{$S$ toàn bộ} & \hd{$S$ tính toán} & \hd{$E$} & \hd{Karp--Flatt} & \hd{Kết quả}\\
+    \rowcolor{accentsoft}& \muted{(ms)} & \muted{(ms)} & & & & &\\
+    \hline
+    \sig{seq}        & 937,0 & 781,9 & 1,00 & 1,00 & 1,00 & --    & chuẩn\\ \hline
+    \sig{par} $p=1$  & 978,5 & 866,9 & 0,96 & 0,90 & 0,90 & --    & \yes{} khớp\\ \hline
+    \sig{par} $p=2$  & 726,9 & 623,2 & 1,29 & 1,25 & 0,63 & 0,59  & \yes{} khớp\\ \hline
+    \sig{par} $p=4$  & \cs{557,3} & \cs{449,7} & \cs{1,68} & \cs{1,74} & 0,43 & 0,43 & \yes{} khớp\\ \hline
+    \sig{par} $p=8$  & 578,4 & 463,2 & 1,62 & 1,69 & 0,21 & 0,53  & \yes{} khớp\\ \hline
+  \end{tabular}
+  \vskip0.35cm
+  \begin{columns}[T,onlytextwidth]
+    \column{0.48\textwidth}
+      \begin{card}{Đọc bảng}
+        Hiệu suất $E$ giảm từ 0,63 ($p=2$) xuống 0,21 ($p=8$): thêm luồng nhưng mỗi luồng làm ``ít hiệu quả'' hơn.
+      \end{card}
+    \column{0.48\textwidth}
+      \begin{card}{Thông lượng toàn chương trình}
+        \sig{seq}: $106{,}1 / 0{,}937 \approx$ \textbf{113 MB/s}\\
+        $p=4$: $106{,}1 / 0{,}557 \approx$ \textbf{190 MB/s}
+      \end{card}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Phân rã thời gian theo pha}
+  \begin{columns}[c,onlytextwidth]
+    \column{0.58\textwidth}
+      \centering
+      \begin{tikzpicture}
+        \begin{axis}[slidechart,width=8.4cm,height=5.8cm,
+          ybar stacked,bar width=0.7cm,
+          xtick={0,1,2,3,4},
+          xticklabels={seq,{$p=1$},{$p=2$},{$p=4$},{$p=8$}},
+          ymin=0,ymax=1150,ylabel={ms (trung vị)},
+          title={Thời gian từng pha},
+          legend columns=4,
+          legend style={at={(0.5,1.0)},anchor=north,font=\tiny}]
+          \addplot[fill=muted!45,draw=muted] coordinates {(0,89.0) (1,91.6) (2,88.3) (3,86.4) (4,91.0)};
+          \addlegendentry{read}
+          \addplot[fill=accent!80,draw=accent] coordinates {(0,758.1) (1,798.1) (2,545.7) (3,365.4) (4,358.1)};
+          \addlegendentry{parse\_count}
+          \addplot[fill=signal!75,draw=signal] coordinates {(0,0.0) (1,44.6) (2,52.6) (3,60.9) (4,75.6)};
+          \addlegendentry{merge}
+          \addplot[fill=violet!55,draw=violet] coordinates {(0,24.3) (1,24.9) (2,23.3) (3,25.3) (4,29.3)};
+          \addlegendentry{topk + window}
+        \end{axis}
+      \end{tikzpicture}
+    \column{0.40\textwidth}
+      \small
+      \begin{tabular}{|l|r|r|}\hline
+        \rowcolor{accentsoft}\hd{Pha} & \hd{seq} & \hd{$p=4$}\\
+        \hline
+        \sig{read} & 89,0 & 86,4\\ \hline
+        \sig{parse_count} & 758,1 & \cs{365,4}\\ \hline
+        \sig{merge} & 0,0 & \cst{60,9}\\ \hline
+        \sig{topk} + \sig{window} & 24,3 & 25,3\\ \hline
+      \end{tabular}
+      \vskip0.2cm
+      \begin{itemize}\setlength\itemsep{2pt}
+        \item \sig{parse_count} giảm $2{,}07\times$.
+        \item \sig{merge} tăng dần theo $p$: 45 $\to$ 76 ms.
+        \item \sig{read} không đổi: vẫn tuần tự.
+      \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}[shrink=5]{Vì sao speedup chỉ khoảng 1,7$\times$?}
+  \begin{columns}[T,onlytextwidth]
+    \column{0.48\textwidth}
+      \begin{card}{1. Phần cứng}
+        i5-5200U có \textbf{2 nhân vật lý}, 4 luồng nhờ Hyper-Threading. Hai luồng trên cùng một nhân chia sẻ đơn vị tính toán $\to$ khó vượt quá $\approx 2\times$ cho phần parse.
+      \end{card}
+      \begin{card}{2. Chi phí gộp}
+        Mỗi luồng có bảng băm riêng (1\,000 user, 10\,000 session, hàng chục nghìn cặp cửa sổ--code) $\to$ \sig{merge} tăng theo $p$ và chạy tuần tự.
+      \end{card}
+    \column{0.48\textwidth}
+      \begin{card}{3. Phần tuần tự (Amdahl)}
+        Đọc file $\approx 89$ ms không song song hóa: giới hạn speedup toàn bộ ở $p=4$ là $2{,}67\times$; thực tế đạt $1{,}68\times$.
+      \end{card}
+      \begin{card}{4. Quá số luồng phần cứng}
+        $p=8 > 4$ luồng phần cứng: luồng phải chia sẻ CPU, thêm \sig{merge} $\to$ chậm hơn $p=4$. Karp--Flatt tăng từ 0,43 lên 0,53.
+      \end{card}
+  \end{columns}
+  \vskip0.1cm
+  \notemsg{$p=1$ chậm hơn \sig{seq} $\approx 11\%$: vẫn tạo vùng \sig{parallel} và gộp một \sig{Stats} cục bộ (\sig{merge} 44,6 ms) -- chi phí thuần của cơ chế song song.}
+\end{frame}
+
+\begin{frame}{Độ ổn định của phép đo}
+  \begin{columns}[c,onlytextwidth]
+    \column{0.5\textwidth}
+      \centering\small
+      \begin{tabular}{|l|r|c|}\hline
+        \rowcolor{accentsoft}\hd{Cấu hình} & \hd{CV tính toán} & \\
+        \hline
+        \sig{seq} & \cst{27,4\%} & nhiễu\\ \hline
+        \sig{par} $p=1$ & \cst{11,1\%} & nhiễu\\ \hline
+        \sig{par} $p=2$ & 7,6\% & ổn\\ \hline
+        \sig{par} $p=4$ & 10,7\% & sát ngưỡng\\ \hline
+        \sig{par} $p=8$ & \cst{22,8\%} & nhiễu\\ \hline
+      \end{tabular}
+    \column{0.46\textwidth}
+      \begin{itemize}\setlength\itemsep{3pt}
+        \item Đo trên laptop có ứng dụng khác chạy nền $\to$ dao động giữa các lần.
+        \item Dùng \textbf{trung vị} thay vì trung bình để giảm ảnh hưởng của lần đo bất thường.
+        \item $p=8$ dao động mạnh vì nhiều luồng hơn số luồng phần cứng.
+      \end{itemize}
+  \end{columns}
+  \vskip0.4cm
+  \notemsg{Số liệu chính thức cho báo cáo nên đo lại bằng \sig{scripts/bench.py} (nhiều lần lặp hơn, máy rảnh) và vẽ bằng \sig{scripts/plot.py}; tab ``So sánh'' của giao diện dùng để demo trực quan.}
+\end{frame}
+
+\subsection{Tính đúng và kết luận}
+
+\begin{frame}{Tăng tốc nhưng vẫn giữ nguyên kết quả}
+  \begin{columns}[c,onlytextwidth]
+    \column{0.30\textwidth}
+      \bignum{4 / 4}{cấu hình song song cho kết quả \textbf{khớp} tuần tự}
+    \column{0.66\textwidth}
+      \begin{itemize}\setlength\itemsep{3pt}
+        \item So sánh phần thống kê trong \sig{summary.json}: \sig{counts}, \sig{topk}, \sig{windows}.
+        \item \textbf{Không} so trường thông tin lần chạy (\sig{run}) và thời gian (\sig{timing_ms}).
+        \item Mọi cấu hình $p = 1, 2, 4, 8$: \textbf{khớp hoàn toàn} với \sig{seq}.
+        \item Thêm: kiểm thử đơn vị 105/105 và kiểm thử CLI 2/2 đạt.
+      \end{itemize}
+  \end{columns}
+  \vskip0.4cm
+  \centering\small
+  \begin{tabular}{|l|l|r|r|r|c|}\hline
+    \rowcolor{accentsoft}\hd{Chế độ} & \hd{Số luồng} & \hd{Trung vị (ms)} & \hd{Speedup} & \hd{Hiệu suất} & \hd{Kết quả}\\
+    \hline
+    Tuần tự & 1 & 781,9 & 1,00 & 1,00 & --\\ \hline
+    Song song & 4 & 449,7 & 1,74 & 0,43 & \yes{} khớp\\ \hline
+  \end{tabular}
+\end{frame}
+
+\begin{frame}{Kết luận}
+  \begin{columns}[T,onlytextwidth]
+    \column{0.48\textwidth}
+      \begin{card}{Đạt được}
+        \begin{itemize}\setlength\itemsep{2pt}
+          \item Bản tuần tự đúng, có bất biến và mã lỗi.
+          \item Bản OpenMP: chunk theo dòng, \sig{Stats} cục bộ, không khóa.
+          \item 1 triệu dòng, $p=4$: tính toán \textbf{1,74$\times$}, toàn bộ \textbf{1,68$\times$}.
+          \item Kết quả song song \textbf{khớp hoàn toàn} tuần tự.
+        \end{itemize}
+      \end{card}
+    \column{0.48\textwidth}
+      \begin{card}{Hướng cải thiện}
+        \begin{itemize}\setlength\itemsep{2pt}
+          \item Gộp song song theo cây để giảm \sig{merge}.
+          \item Đọc file theo khối, chồng lấp với xử lý.
+          \item Thử \sig{schedule(dynamic)} với nhiều chunk nhỏ.
+          \item Đo trên máy nhiều nhân vật lý hơn.
+        \end{itemize}
+      \end{card}
+  \end{columns}
+  \vskip0.1cm
+  \keymsg{Số luồng tốt nhất $=$ số luồng phần cứng (4); thêm nữa không nhanh hơn mà còn tăng chi phí gộp.}
+\end{frame}

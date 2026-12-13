@@ -1,0 +1,16 @@
+# Kết quả biên dịch LaTeX
+build/
+*.aux
+*.log
+*.nav
+*.out
+*.snm
+*.toc
+*.vrb
+*.listing
+*.synctex.gz
+*.fls
+*.fdb_latexmk
+*.xdv
+missfont.log
+/slide.pdf
