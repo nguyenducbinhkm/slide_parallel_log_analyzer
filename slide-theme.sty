@@ -99,7 +99,7 @@
   left=6pt,right=6pt,top=1pt,bottom=3pt,toptitle=2pt,bottomtitle=0pt,
   before skip=2pt,after skip=3pt,
   title={#2},coltitle=accent,colbacktitle=white,fonttitle=\small\bfseries,
-  titlerule=0pt,fontupper=\footnotesize,#1}
+  titlerule=0pt,fontupper=\footnotesize,halign=flush left,#1}
 
 \newcommand{\bignum}[2]{%
   \begin{tcolorbox}[enhanced,colback=panel,colframe=panel,arc=3pt,boxrule=0pt,
@@ -125,6 +125,7 @@
 \newcolumntype{C}[1]{>{\centering\arraybackslash}p{#1}}
 \newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
 \newcolumntype{R}[1]{>{\raggedleft\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}   % cột co giãn của tabularx, căn trái
 \newcommand{\hd}[1]{\textbf{\color{accentdark}#1}}
 \renewcommand{\arraystretch}{1.22}
 % Bảng có khung: đường kẻ xanh nhạt, hàng tiêu đề tô nền accentsoft
@@ -145,6 +146,14 @@
   arracc/.style={arr,color=accent},
   arrsig/.style={arr,color=signal},
   lab/.style={font=\scriptsize,text=muted,align=center},
+  % các mảnh của một dòng log được chú thích
+  seg/.style={draw=#1,fill=#1!12,line width=0.8pt,font=\ttfamily\footnotesize,
+    inner sep=4pt,minimum height=0.75cm,anchor=west},
+  tag/.style={font=\scriptsize\bfseries,text=#1,align=center},
+  rule/.style={font=\tiny,text=muted,align=center,text width=2.3cm},
+  % vai trò của từng luồng
+  who/.style={blk,draw=#1,fill=#1,text=white,font=\small\bfseries,text width=2.6cm,minimum height=1.1cm},
+  job/.style={blk,draw=#1,fill=#1!10,font=\scriptsize,text width=3.15cm,minimum height=1.1cm,align=left},
 }
 
 % Ô bảng

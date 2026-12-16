@@ -7,26 +7,81 @@
 \setpart{Phần 2 / 3}
 \sectionlabel{Phần 2}
 \section{PHẦN 2 -- Xử lý song song với OpenMP}
-\subsection{Ý tưởng và kiến trúc}
 
-\begin{frame}{Vì sao có thể song song hóa?}
+% ---------------------------------------------------------------------
+\subsection{Ý tưởng song song hóa}
+% ---------------------------------------------------------------------
+
+\begin{frame}{Vì sao bài toán song song hóa được?}
   \begin{columns}[T,onlytextwidth]
-    \column{0.48\textwidth}
+    \column{0.5\textwidth}
       \begin{itemize}\setlength\itemsep{3pt}
-        \item Pha \sig{parse_count} chiếm phần lớn thời gian chạy.
-        \item Mỗi dòng log được kiểm tra \textbf{độc lập} với các dòng khác.
-        \item Phép đếm có tính cộng: đếm từng phần rồi cộng lại $=$ đếm cả file.
+        \item Pha \sig{parse_count} chiếm \textbf{81\%} thời gian chạy tuần tự (758 / 937 ms, file 1 triệu dòng) $\to$ đây là phần cần tăng tốc.
+        \item Mỗi dòng log được kiểm tra \textbf{độc lập}: không dòng nào cần kết quả của dòng khác.
+        \item Phép đếm có tính \textbf{cộng}: đếm từng phần rồi cộng lại $=$ đếm cả file.
       \end{itemize}
-    \column{0.48\textwidth}
-      \begin{card}[colframe=accent]{Data parallelism (nhóm chọn)}
-        Chia \textbf{dữ liệu}; mọi luồng làm cùng một việc trên vùng khác nhau.
+    \column{0.46\textwidth}
+      \begin{card}[colframe=accent]{Data parallelism -- nhóm chọn}
+        Chia \textbf{dữ liệu}: mọi luồng chạy cùng hàm \sig{process_buffer} trên các vùng khác nhau của file.
       \end{card}
-      \begin{card}{Task parallelism (không chọn)}
-        Mỗi loại thống kê một luồng $\to$ mọi luồng vẫn phải đọc cả file, khó cân bằng.
+      \begin{card}{Task parallelism -- không chọn}
+        Mỗi loại thống kê một luồng $\to$ luồng nào cũng phải đọc và parse cả file, tải không đều.
       \end{card}
   \end{columns}
+  \vskip0.2cm
+  \keymsg{Ý tưởng: \textbf{chia file thành các khối dòng liên tiếp}, mỗi luồng đếm vào bộ thống kê riêng, cuối cùng cộng các bộ thống kê lại.}
+\end{frame}
+
+\begin{frame}{Thiết kế theo quy trình PCAM}
+  \small
+  \begin{tabularx}{\textwidth}{|l|L{3.6cm}|Y|}\hline
+    \rowcolor{accentsoft}\hd{Bước} & \hd{Câu hỏi} & \hd{Quyết định trong chương trình}\\ \hline
+    \textbf{P} -- Phân hoạch & Chia bài toán thành tác vụ nào? & 1 dòng log $=$ 1 tác vụ $\Rightarrow$ khoảng $10^6$ tác vụ độc lập.\\ \hline
+    \textbf{C} -- Giao tiếp & Các tác vụ trao đổi gì? & Chỉ \textbf{đọc} buffer chung; đóng góp vào bộ đếm được biến thành phép \textbf{reduction} (cộng dồn).\\ \hline
+    \textbf{A} -- Gộp nhóm & Gộp tác vụ để giảm chi phí? & Dòng liên tiếp $\to$ \textbf{chunk}; mọi chunk của một luồng cộng vào \textbf{một} \sig{Stats}.\\ \hline
+    \textbf{M} -- Ánh xạ & Giao chunk cho luồng nào? & \textbf{Tĩnh}: \sig{schedule(static)}, mặc định số chunk $=$ số luồng.\\ \hline
+  \end{tabularx}
   \vskip0.3cm
-  \keymsg{Mỗi luồng ghi vào \sig{Stats} \textbf{riêng} $\to$ không tranh chấp ghi, không cần khóa.}
+  \notemsg{Phần còn tuần tự: đọc file, chia chunk, gộp, top-k, cửa sổ, xuất file -- quyết định giới hạn speedup theo định luật Amdahl (xem Phần 3).}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\subsection{OpenMP trong chương trình}
+% ---------------------------------------------------------------------
+
+\begin{frame}[shrink=6]{OpenMP trong chương trình: 3 chỉ thị lồng nhau}
+  \begin{columns}[T,onlytextwidth]
+    \column{0.6\textwidth}
+      \begin{tcolorbox}[enhanced,colback=accentsoft!45,colframe=accent,boxrule=0.9pt,arc=3pt,
+        left=6pt,right=6pt,top=3pt,bottom=4pt,fontupper=\scriptsize,
+        title={\#pragma omp parallel num\_threads(p) default(none) shared(...)},
+        fonttitle=\ttfamily\scriptsize\bfseries,colbacktitle=accent,coltitle=white]
+        \textbf{Tạo nhóm $p$ luồng.} Mỗi luồng lấy \sig{tid = omp_get_thread_num()} và tạo một \sig{Stats} riêng.
+        \begin{tcolorbox}[enhanced,colback=white,colframe=violet,boxrule=0.8pt,arc=2pt,
+          left=5pt,right=5pt,top=2pt,bottom=2pt,fontupper=\scriptsize,
+          title={\#pragma omp single},fonttitle=\ttfamily\scriptsize\bfseries,
+          colbacktitle=violetsoft,coltitle=violet,toptitle=1pt,bottomtitle=1pt]
+          Chỉ một luồng ghi \sig{team = omp_get_num_threads()} \hfill{\color{signal}\bfseries barrier ngầm}
+        \end{tcolorbox}
+        \begin{tcolorbox}[enhanced,colback=white,colframe=ocean,boxrule=0.8pt,arc=2pt,
+          left=5pt,right=5pt,top=2pt,bottom=2pt,fontupper=\scriptsize,
+          title={\#pragma omp for schedule(static)},fonttitle=\ttfamily\scriptsize\bfseries,
+          colbacktitle=oceansoft,coltitle=accentdark,toptitle=1pt,bottomtitle=1pt]
+          Chia vòng lặp \textbf{chunk}: mỗi luồng gọi \sig{process_buffer} cho các chunk được giao \hfill{\color{signal}\bfseries barrier ngầm}
+        \end{tcolorbox}
+        {\color{signal}\bfseries Hết vùng song song: barrier $+$ join} $\to$ luồng chính đi tiếp một mình
+      \end{tcolorbox}
+    \column{0.37\textwidth}
+      \begin{card}{Trước vùng song song}
+        \sig{omp_get_max_threads()} $\to$ số luồng mặc định (4 trên máy thử) khi không có \sig{--threads}.
+      \end{card}
+      \begin{card}{Khi biên dịch}
+        CMake \sig{find_package(OpenMP)} $\to$ bật \sig{-fopenmp}, liên kết \sig{libgomp} tĩnh.
+      \end{card}
+      \begin{card}{Trước khi đo}
+        \sig{tools/omp_check} chạy thử một nhóm luồng để chắc OpenMP hoạt động.
+      \end{card}
+  \end{columns}
 \end{frame}
 
 \begin{frame}{Vị trí của phần song song trong chương trình}
@@ -44,149 +99,15 @@
         label={[font=\scriptsize\bfseries,text=accent]above:\sig{run_par} (\sig{engine_par.cpp})}] {};
     \end{scope}
   \end{tikzpicture}
-  \vskip0.6cm
+  \vskip0.5cm
   \begin{itemize}\setlength\itemsep{2pt}
-    \item File được đọc vào bộ nhớ \textbf{trước} khi phân tích -- giống bản tuần tự.
+    \item \sig{main.cpp} chọn \sig{run_seq} hoặc \sig{run_par} theo \sig{--mode}; các bước trước và sau giống hệt nhau.
     \item \sig{run_par} chia việc, điều phối luồng, gộp kết quả; trả về một \sig{Stats} tổng hợp.
     \item Đọc file, top-k, cửa sổ, xuất file vẫn do luồng chính làm tuần tự.
   \end{itemize}
 \end{frame}
 
-\begin{frame}{Workflow song song: mô hình fork -- join}
-  \centering
-  \begin{tikzpicture}[scale=0.9,transform shape]
-    \node[blkmut,text width=1.6cm,font=\scriptsize] (buf) at (0,0) {\sig{Buffer}\\chỉ đọc};
-    \node[blkacc,text width=1.7cm,font=\scriptsize] (mk) at (2.5,0) {\sig{make_chunks}};
-    \foreach \t/\y in {0/1.5,1/0.5,2/-0.5,3/-1.5} {
-      \node[blkoce,minimum width=1.6cm,font=\scriptsize] (ch\t) at (5.1,\y) {chunk \t};
-      \node[blkacc,minimum width=1.9cm,font=\scriptsize] (st\t) at (7.6,\y) {T\t: \sig{Stats} riêng};
-      \draw[arr] (mk.east) -- (ch\t.west);
-      \draw[arracc] (ch\t) -- (st\t);
-      \draw[arr] (st\t.east) -- (10.0,\y);
-    }
-    \draw[signal,line width=1.6pt] (10.05,1.85) -- (10.05,-1.85);
-    \node[font=\tiny\bfseries,text=signal,above] at (10.05,1.85) {barrier};
-    \node[blksig,text width=1.5cm,font=\scriptsize] (mg) at (11.5,0) {\sig{merge_stats}};
-    \node[blkmut,text width=1.5cm,font=\scriptsize] (res) at (13.6,0) {\sig{Stats}\\tổng hợp};
-    \draw[arr] (buf) -- (mk);
-    \draw[arr] (10.1,0) -- (mg);
-    \draw[arr] (mg) -- (res);
-    \node[lab] at (6.35,-2.3) {\sig{omp parallel} + \sig{omp for schedule(static)}};
-    \node[lab] at (12.5,-1.2) {luồng chính};
-  \end{tikzpicture}
-\end{frame}
-
-\subsection{Chia dữ liệu thành chunk}
-
-\begin{frame}{Đầu vào của \sig{run_par}}
-  \begin{columns}[T,onlytextwidth]
-    \column{0.5\textwidth}
-      \small
-      \begin{tabular}{|l|L{4.2cm}|}\hline
-        \rowcolor{accentsoft}\hd{Tham số} & \hd{Vai trò}\\
-        \hline
-        \sig{Buffer} & toàn bộ file trong bộ nhớ\\ \hline
-        \sig{Config} & số luồng, chunk, cửa sổ, giới hạn cảnh báo\\ \hline
-        \sig{PhaseTimes} & ghi thời gian \sig{parse_count}, \sig{merge}\\ \hline
-        \sig{ParInfo} & ghi số chunk và số luồng \textbf{thực tế}\\ \hline
-      \end{tabular}
-    \column{0.46\textwidth}
-      \begin{card}{Buffer dùng chung nhưng chỉ đọc}
-        \begin{itemize}\setlength\itemsep{1pt}
-          \item \sig{buffer.view()} tạo \sig{string_view}: không sao chép file.
-          \item Mọi luồng cùng đọc; không luồng nào sửa buffer.
-          \item Chia chunk bắt đầu từ \sig{base()} (sau BOM) -- giống bản tuần tự.
-        \end{itemize}
-      \end{card}
-  \end{columns}
-  \vskip0.3cm
-  \keymsg{Chia sẻ dữ liệu đầu vào $\neq$ chia sẻ quyền ghi.}
-\end{frame}
-
-\begin{frame}[fragile]{Số luồng và số chunk mục tiêu}
-  \begin{code}
-const int requested = config.threads > 0 ? config.threads : omp_get_max_threads();
-const size_t data_bytes = buffer.size() - buffer.base();
-const size_t desired = config.chunk_bytes > 0
-    ? chunks_for_bytes(data_bytes, config.chunk_bytes)   // ceil(data_bytes / chunk_bytes)
-    : requested * config.chunks_per_thread;
-\end{code}
-  \begin{columns}[T,onlytextwidth]
-    \column{0.48\textwidth}
-      \begin{card}{Cách 1 -- theo số luồng (mặc định)}
-        chunk mục tiêu $=$ \sig{threads} $\times$ \sig{chunks-per-thread}\\
-        \muted{\sig{--chunks-per-thread} mặc định $=1$ $\Rightarrow$ 1 chunk / luồng}
-      \end{card}
-    \column{0.48\textwidth}
-      \begin{card}{Cách 2 -- theo kích thước}
-        chunk mục tiêu $= \lceil$ số byte $/$ \sig{chunk-bytes} $\rceil$\\
-        \muted{dùng khi có \sig{--chunk-bytes} (mặc định không đặt)}
-      \end{card}
-  \end{columns}
-  {\scriptsize Không truyền \sig{--threads} $\to$ lấy \sig{omp_get_max_threads()}. Số luồng yêu cầu có thể khác số luồng OpenMP thực sự tạo.\par}
-\end{frame}
-
-\begin{frame}[fragile]{\sig{make_chunks}: chia gần đều theo byte, căn theo dòng}
-  \begin{code}
-size_t begin = base;
-for (size_t i = 1; i < desired_chunks; ++i) {
-    size_t boundary = base + len / desired_chunks * i + std::min(i, len % desired_chunks);
-    if (boundary <= begin) continue;
-    // Day bien toi dau dong ke tiep de khong cat doi dong nao.
-    while (boundary < size && buffer[boundary - 1] != '\n') ++boundary;
-    if (boundary >= size) break;
-    chunks.push_back({begin, boundary});
-    begin = boundary;
-}
-chunks.push_back({begin, size});
-\end{code}
-  \begin{enumerate}\setlength\itemsep{1pt}
-    \item Tính ranh giới dự kiến chia đều số byte sau BOM.
-    \item Đẩy ranh giới tới ngay sau ký tự \sig{\n} gần nhất phía sau.
-    \item Bỏ ranh giới trùng / chạm cuối file; chunk cuối kéo tới hết buffer.
-  \end{enumerate}
-\end{frame}
-
-\begin{frame}{Minh họa: căn ranh giới chunk theo dòng}
-  \centering
-  \begin{tikzpicture}[x=0.95cm,y=0.75cm]
-    % 5 dòng có độ dài khác nhau
-    \foreach \x/\w/\n in {0/2/1,2/2.5/2,4.5/4/3,8.5/2/4,10.5/2.5/5} {
-      \fill[white] (\x,0) rectangle ++(\w,1);
-      \draw[line,line width=0.7pt] (\x,0) rectangle ++(\w,1);
-      \fill[accent] (\x+\w-0.18,0.2) rectangle ++(0.12,0.6);
-      \node[font=\scriptsize] at (\x+\w/2-0.1,0.5) {dòng \n};
-    }
-    \node[font=\scriptsize\bfseries,text=muted,anchor=east] at (-0.2,0.5) {byte};
-    % ranh giới dự kiến
-    \draw[bad,dashed,line width=1pt] (6.5,-0.3) -- (6.5,1.6);
-    \node[font=\scriptsize,text=bad,above] at (6.5,1.6) {dự kiến: giữa \sig{len}};
-    % ranh giới thực tế
-    \draw[accent,line width=1.6pt] (8.5,-0.3) -- (8.5,1.6);
-    \node[font=\scriptsize\bfseries,text=accent,above] at (9.3,1.95) {thực tế: sau \sig{\n}};
-    \draw[arracc] (6.6,1.25) -- (8.4,1.25);
-    % chunk
-    \draw[decorate,decoration={brace,mirror,amplitude=5pt},accent,line width=0.9pt]
-      (0,-0.45) -- (8.45,-0.45) node[midway,below=6pt,font=\scriptsize\bfseries,text=accent] {chunk 0 $=$ \sig{[base, b)}: dòng 1, 2, 3};
-    \draw[decorate,decoration={brace,mirror,amplitude=5pt},ocean,line width=0.9pt]
-      (8.55,-0.45) -- (13,-0.45) node[midway,below=6pt,font=\scriptsize\bfseries,text=ocean] {chunk 1 $=$ \sig{[b, size)}: dòng 4, 5};
-  \end{tikzpicture}
-  \vskip0.1cm
-  \begin{columns}[T,onlytextwidth]
-    \column{0.48\textwidth}
-      \begin{card}{Khoảng nửa mở \sig{[begin, end)}}
-        Gồm byte \sig{begin}, không gồm \sig{end}; các chunk nối tiếp, không chồng lấn $\Rightarrow$ mỗi dòng thuộc \textbf{đúng một} chunk.
-      \end{card}
-    \column{0.48\textwidth}
-      \begin{card}{Mục tiêu và thực tế}
-        Chunk đều theo \textbf{byte}, không nhất thiết đều theo số dòng. Dòng dài có thể làm ranh giới trùng nhau $\Rightarrow$ số chunk thực tế $\le$ mục tiêu (ghi vào \sig{ParInfo}).
-      \end{card}
-  \end{columns}
-\end{frame}
-
-\subsection{Tạo luồng và phân phối công việc}
-
-\begin{frame}[fragile]{Vùng song song OpenMP}
+\begin{frame}[fragile]{Vùng song song OpenMP (\sig{engine_par.cpp})}
   \begin{code}
 std::vector<std::unique_ptr<Stats>> locals(requested);
 #pragma omp parallel num_threads(requested) default(none) \
@@ -205,37 +126,186 @@ std::vector<std::unique_ptr<Stats>> locals(requested);
 }  // barrier ngam: moi luong da dem xong truoc khi gop
 \end{code}
   \vskip-0.15cm
-  {\scriptsize \sig{num_threads}: yêu cầu số luồng \textperiodcentered{}
-  \sig{default(none)}: buộc khai báo rõ biến dùng chung \textperiodcentered{}
-  \sig{single}: chỉ một luồng ghi \sig{team} (số luồng thực tế).\par}
+  {\scriptsize Vòng lặp chạy trên \textbf{chunk}, không trên từng dòng: mỗi lượt lặp gọi đúng hàm \sig{process_buffer} của bản tuần tự cho một đoạn \sig{[begin, end)}.\par}
 \end{frame}
 
-\begin{frame}{Dữ liệu dùng chung và dữ liệu riêng}
+% ---------------------------------------------------------------------
+\subsection{Thuật toán song song}
+% ---------------------------------------------------------------------
+
+\begin{frame}[shrink=10]{Thuật toán \sig{run_par}}
   \begin{columns}[T,onlytextwidth]
-    \column{0.48\textwidth}
-      \begin{card}{\textcolor{signal}{Dùng chung} (\sig{shared})}
+    \column{0.56\textwidth}
+      \begin{card}{\sig{RUN-PAR(B, p, C)} -- B: buffer, p: số luồng, C: chunk/luồng}
+        \begin{enumerate}\setlength\itemsep{1pt}
+          \item $p \gets$ \sig{--threads} hoặc \sig{omp_get_max_threads()}
+          \item $M \gets p \cdot C$ \quad (hoặc $\lceil |B| / \text{chunk-bytes} \rceil$)
+          \item \textit{chunks} $\gets$ \sig{make_chunks}$(B, M)$ \quad -- căn theo dòng
+          \item \textbf{song song} với mỗi luồng $t = 0..p-1$:
+            \begin{itemize}
+              \item tạo $S_t \gets$ \sig{Stats} rỗng
+              \item với mỗi chunk $k$ được giao: \sig{process_buffer}$(B, k, S_t)$
+            \end{itemize}
+          \item \textbf{barrier}: chờ mọi luồng xong
+          \item $R \gets \varnothing$; với $t = 0..p-1$: \sig{merge_stats}$(R, S_t)$
+          \item \textbf{trả về} $R$
+        \end{enumerate}
+      \end{card}
+    \column{0.4\textwidth}
+      \begin{card}{Độ phức tạp ($N$ dòng, $K$ khóa)}
         \begin{itemize}\setlength\itemsep{1pt}
-          \item \sig{bytes}: buffer đầu vào -- chỉ đọc
-          \item \sig{chunks}: danh sách chunk -- chỉ đọc
-          \item \sig{window_ms}, \sig{max_warnings} -- chỉ đọc
-          \item \sig{locals}: mỗi luồng chỉ ghi ô \sig{locals[tid]} của mình
-          \item \sig{team}: ghi một lần trong \sig{single}
+          \item Chia chunk: $O(M + \text{độ dài dòng})$
+          \item Parse + đếm: $O(N / p)$ mỗi luồng
+          \item Gộp: $O(p \cdot K)$, chạy tuần tự
+          \item Bộ nhớ thêm: $O(p \cdot K)$
         \end{itemize}
       \end{card}
-    \column{0.48\textwidth}
-      \begin{card}{\textcolor{accent}{Riêng theo luồng}}
-        \begin{itemize}\setlength\itemsep{1pt}
-          \item \sig{tid} $=$ \sig{omp_get_thread_num()}
-          \item \sig{Stats} cục bộ (\sig{local}) -- mọi chunk luồng nhận đều cộng vào đây
-          \item biến vòng lặp \sig{i}, con trỏ \sig{c}
-        \end{itemize}
+      \begin{card}{$K$ trên file 1 triệu dòng}
+        1\,000 user, 10\,000 session, 50 code, khoảng 72\,000 cặp (cửa sổ, code) $\to$ gộp tăng theo $p$.
       \end{card}
   \end{columns}
-  \vskip0.3cm
-  \keymsg{Mỗi \sig{Stats} cục bộ được \sig{make_unique} cấp phát riêng $\to$ các bộ đếm của các luồng không nằm sát nhau trong bộ nhớ, tránh \textbf{false sharing}.}
 \end{frame}
 
-\begin{frame}{\sig{schedule(static)}: phân công chunk}
+\begin{frame}{Khác biệt giữa thuật toán tuần tự và song song}
+  \small
+  \renewcommand{\arraystretch}{1.15}
+  \begin{tabularx}{\textwidth}{|L{2.9cm}|Y|Y|}\hline
+    \rowcolor{accentsoft}\hd{Tiêu chí} & \hd{Tuần tự -- \sig{run_seq}} & \hd{Song song -- \sig{run_par}}\\ \hline
+    Đơn vị công việc & Cả vùng \sig{[base, size)} & $M$ chunk căn theo dòng\\ \hline
+    Số luồng & 1 & $p$ (\sig{--threads} hoặc \sig{omp_get_max_threads()})\\ \hline
+    Bộ thống kê & 1 \sig{Stats} & $p$ \sig{Stats} cục bộ $+$ 1 \sig{Stats} kết quả\\ \hline
+    Đồng bộ & Không cần & 3 barrier ngầm của OpenMP\\ \hline
+    Bước gộp & Không có & \sig{merge_stats} tuần tự, $O(p \cdot K)$\\ \hline
+    Thời gian lý thuyết & $O(N)$ & $O(N/p) + O(p \cdot K) +$ chi phí tạo luồng\\ \hline
+    Kết quả & Chuẩn để đối chiếu & \textbf{Giống hệt} bản tuần tự\\ \hline
+  \end{tabularx}
+  \vskip0.25cm
+  \keymsg{Phần xử lý dòng \textbf{không đổi}; song song chỉ thêm 3 việc: chia chunk, đếm cục bộ, gộp.}
+\end{frame}
+
+\begin{frame}{Bước 1 -- Chọn số luồng $p$ và số chunk $M$}
+  \centering
+  \begin{tikzpicture}[
+      q/.style={blk,draw=accent,fill=accentsoft,line width=0.8pt,text width=2.3cm,minimum height=1.0cm,font=\scriptsize\bfseries},
+      a/.style={blk,text width=3.1cm,minimum height=0.8cm,font=\scriptsize}]
+    \node[q] (q1) at (0,0) {Có \sig{--threads N}?};
+    \node[a] (p1) at (3.6,0.75) {$p = N$ \quad (1..1024)};
+    \node[a] (p2) at (3.6,-0.75) {$p =$ \sig{omp_get_max_threads()}\\{\tiny $=$ 4 luồng logic trên máy thử}};
+    \node[q] (q2) at (7.2,0) {Có \sig{--chunk-bytes B}?};
+    \node[a] (m1) at (10.9,0.75) {$M = \lceil \text{số byte} / B \rceil$};
+    \node[a,draw=accent,line width=1pt] (m2) at (10.9,-0.75) {$M = p \times C$\\{\tiny $C =$ \sig{--chunks-per-thread}, mặc định 1}};
+    \draw[arr] (q1) |- node[pos=0.75,above,lab]{có} (p1);
+    \draw[arr] (q1) |- node[pos=0.75,below,lab]{không} (p2);
+    \draw[arr] (p1.east) -- (q2);
+    \draw[arr] (p2.east) -- (q2);
+    \draw[arr] (q2) |- node[pos=0.75,above,lab]{có} (m1);
+    \draw[arr] (q2) |- node[pos=0.75,below,lab]{không} (m2);
+  \end{tikzpicture}
+  \vskip0.5cm
+  \begin{columns}[T,onlytextwidth]
+    \column{0.48\textwidth}
+      \bignum{$M = p$}{mặc định: mỗi luồng đúng 1 chunk}
+    \column{0.48\textwidth}
+      \bignum{$p_{\text{thực}} \le p$}{OpenMP có thể tạo ít luồng hơn yêu cầu $\to$ ghi lại \sig{threads_used}}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Bước 2 -- Chia chunk: đều theo byte, cắt đúng ranh giới dòng}
+  \centering
+  \begin{tikzpicture}[x=0.95cm,y=0.75cm]
+    \foreach \x/\w/\n in {0/2/1,2/2.5/2,4.5/4/3,8.5/2/4,10.5/2.5/5} {
+      \fill[white] (\x,0) rectangle ++(\w,1);
+      \draw[line,line width=0.7pt] (\x,0) rectangle ++(\w,1);
+      \fill[accent] (\x+\w-0.18,0.2) rectangle ++(0.12,0.6);
+      \node[font=\scriptsize] at (\x+\w/2-0.1,0.5) {dòng \n};
+    }
+    \node[font=\scriptsize\bfseries,text=muted,anchor=east] at (-0.2,0.5) {byte};
+    \draw[bad,dashed,line width=1pt] (6.5,-0.3) -- (6.5,1.6);
+    \node[font=\scriptsize,text=bad,above] at (6.5,1.6) {dự kiến: giữa \sig{len}};
+    \draw[accent,line width=1.6pt] (8.5,-0.3) -- (8.5,1.6);
+    \node[font=\scriptsize\bfseries,text=accent,above] at (9.3,1.95) {thực tế: sau \sig{\n}};
+    \draw[arracc] (6.6,1.25) -- (8.4,1.25);
+    \draw[decorate,decoration={brace,mirror,amplitude=5pt},accent,line width=0.9pt]
+      (0,-0.45) -- (8.45,-0.45) node[midway,below=6pt,font=\scriptsize\bfseries,text=accent] {chunk 0 $=$ \sig{[base, b)}: dòng 1, 2, 3};
+    \draw[decorate,decoration={brace,mirror,amplitude=5pt},ocean,line width=0.9pt]
+      (8.55,-0.45) -- (13,-0.45) node[midway,below=6pt,font=\scriptsize\bfseries,text=ocean] {chunk 1 $=$ \sig{[b, size)}: dòng 4, 5};
+  \end{tikzpicture}
+  \vskip0.1cm
+  \begin{columns}[T,onlytextwidth]
+    \column{0.48\textwidth}
+      \begin{card}{Khoảng nửa mở \sig{[begin, end)}}
+        Gồm byte \sig{begin}, không gồm \sig{end}; các chunk nối tiếp, không chồng lấn $\Rightarrow$ mỗi dòng thuộc \textbf{đúng một} chunk.
+      \end{card}
+    \column{0.48\textwidth}
+      \begin{card}{Mục tiêu và thực tế}
+        Chunk đều theo \textbf{byte}, không nhất thiết đều theo số dòng. Dòng dài có thể làm ranh giới trùng nhau $\Rightarrow$ số chunk thực tế $\le$ mục tiêu (ghi vào \sig{ParInfo}).
+      \end{card}
+  \end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\subsection{Phân công các luồng}
+% ---------------------------------------------------------------------
+
+\begin{frame}{Mỗi luồng chịu trách nhiệm gì?}
+  \centering
+  \begin{tikzpicture}
+    \node[font=\scriptsize\bfseries,text=muted] at (3.4,1.0) {Trước vùng song song};
+    \node[font=\scriptsize\bfseries,text=accent] at (7.0,1.0) {Trong vùng song song};
+    \node[font=\scriptsize\bfseries,text=muted] at (10.6,1.0) {Sau vùng song song};
+    % luồng chính
+    \node[who=accentdark] at (0,0) {Luồng chính\\[-1pt]{\scriptsize\mdseries\sig{tid = 0}}};
+    \node[job=signal] at (3.4,0) {Đọc file vào \sig{Buffer}, tính $p$, $M$, chia chunk, cấp phát \sig{locals}};
+    \node[job=accent] at (7.0,0) {Như mọi thành viên: tạo \sig{Stats} riêng, xử lý chunk được giao};
+    \node[job=signal] at (10.6,0) {Gộp \sig{Stats}, kiểm tra bất biến, top-k, cửa sổ, ghi CSV/JSON};
+    % luồng phụ
+    \node[who=accent] at (0,-1.4) {Luồng phụ\\[-1pt]{\scriptsize\mdseries\sig{tid = 1..p-1}}};
+    \node[job=line] at (3.4,-1.4) {Chưa làm việc; OpenMP tạo/đánh thức khi vào vùng song song};
+    \node[job=accent] at (7.0,-1.4) {Tạo \sig{Stats} riêng, xử lý chunk được giao};
+    \node[job=line] at (10.6,-1.4) {Dừng ở barrier, về nhóm luồng chờ của \sig{libgomp}};
+    % single
+    \node[who=violet] at (0,-2.8) {Luồng chạy\\[-1pt]{\scriptsize\mdseries\sig{omp single}}};
+    \node[job=violet,text width=6.75cm] at (5.2,-2.8) {Luồng \textbf{đến trước} ghi số luồng thực tế \sig{team = omp_get_num_threads()}; các luồng khác bỏ qua rồi chờ ở barrier ngầm};
+  \end{tikzpicture}
+  \vskip0.3cm
+  \keymsg{Không có luồng ``quản lý'' riêng: luồng chính vừa điều phối vừa đếm như các luồng khác.}
+\end{frame}
+
+\begin{frame}{Dòng thời gian các luồng ($p = 4$, số đo thật)}
+  \centering
+  \begin{tikzpicture}[x=0.021cm,y=0.62cm]
+    % trục thời gian: ms, theo trung vị p = 4 (read 86, parse 365, merge 61, topk+window 25)
+    \foreach \t/\y/\e in {0/3/451,1/2/430,2/1/445,3/0/422} {
+      \node[font=\scriptsize\bfseries,anchor=east] at (-8,\y) {T\t};
+      \fill[accent!75] (100,\y-0.3) rectangle (\e,\y+0.3);
+      \draw[muted,dotted,line width=0.8pt] (\e,\y) -- (451,\y);
+    }
+    \node[font=\tiny,text=white] at (270,3) {parse + đếm chunk 0};
+    \node[font=\tiny,text=white] at (265,2) {chunk 1};
+    \node[font=\tiny,text=white] at (270,1) {chunk 2};
+    \node[font=\tiny,text=white] at (260,0) {chunk 3};
+    % luồng chính: đọc + chia chunk trước, gộp + xuất sau
+    \fill[signal!70] (0,2.7) rectangle (86,3.3);
+    \node[font=\tiny,text=white] at (43,3) {đọc file};
+    \fill[muted!60] (86,2.7) rectangle (100,3.3);
+    \fill[signal!70] (451,2.7) rectangle (512,3.3);
+    \node[font=\tiny,text=white] at (481,3) {gộp};
+    \fill[violet!60] (512,2.7) rectangle (545,3.3);
+    \draw[line width=1.5pt,draw=signal] (451,-0.6) -- (451,3.7) node[above,font=\tiny\bfseries,text=signal] {barrier};
+    \draw[line width=1.0pt,draw=accent,dashed] (100,-0.6) -- (100,3.7) node[above,font=\tiny\bfseries,text=accent] {fork};
+    \draw[arr] (0,-0.9) -- (570,-0.9) node[right,font=\tiny,text=muted] {ms};
+    \foreach \x in {0,100,200,300,400,500} \node[font=\tiny,text=muted,below] at (\x,-0.9) {\x};
+  \end{tikzpicture}
+  \vskip0.15cm
+  \begin{columns}[T,onlytextwidth]
+    \column{0.48\textwidth}
+      {\scriptsize Độ dài các pha là trung vị đo thật ở $p=4$; thời điểm kết thúc từng luồng là \textbf{minh họa} (chương trình không đo riêng từng luồng).\par}
+    \column{0.48\textwidth}
+      {\scriptsize Vùng chấm $=$ luồng đã xong, \textbf{chờ} ở barrier. Luồng chậm nhất quyết định khi nào được gộp.\par}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{\sig{schedule(static)}: chunk nào giao cho luồng nào?}
   \begin{columns}[c,onlytextwidth]
     \column{0.5\textwidth}
       \centering
@@ -258,68 +328,177 @@ std::vector<std::unique_ptr<Stats>> locals(requested);
     \column{0.46\textwidth}
       \begin{itemize}\setlength\itemsep{3pt}
         \item Lịch xác định \textbf{trước}, luồng không phải xin thêm việc $\to$ chi phí điều phối thấp.
-        \item Mỗi lượt lặp $=$ một chunk; một luồng có thể làm nhiều chunk.
+        \item Mặc định 1 chunk / luồng: luồng $t$ xử lý đúng chunk $t$.
         \item Đều về \textbf{số lượt lặp} $\neq$ đều về thời gian: chunk nặng hơn thì luồng đó xong muộn hơn.
       \end{itemize}
   \end{columns}
   \vskip0.3cm
-  \notemsg{Nhiều chunk hơn luồng: mỗi luồng làm nhiều lượt. Ít chunk hơn luồng: có luồng không nhận chunk -- \sig{Stats} của nó vẫn rỗng, gộp vào không đổi kết quả.}
+  \notemsg{Ít chunk hơn luồng: có luồng không nhận chunk -- \sig{Stats} của nó rỗng, gộp vào không đổi kết quả.}
 \end{frame}
 
-\subsection{Xử lý an toàn và gộp kết quả}
-
-\begin{frame}{Vì sao không cần khóa khi đếm?}
-  \begin{columns}[c,onlytextwidth]
-    \column{0.52\textwidth}
-      \begin{itemize}\setlength\itemsep{3pt}
-        \item Mỗi lượt lặp gọi \sig{process_buffer(bytes, c.begin, c.end, window_ms, local)}.
-        \item Mỗi luồng có \sig{Stats} riêng: không hai luồng nào cùng ghi một \sig{unordered_map}.
-        \item Input chỉ được đọc, không bị sửa.
-        \item Chỉ sau khi mọi luồng xong mới gộp.
-      \end{itemize}
-    \column{0.44\textwidth}
-      \begin{card}{Mỗi luồng cập nhật cục bộ}
+\begin{frame}{Dữ liệu dùng chung và dữ liệu riêng của từng luồng}
+  \begin{columns}[T,onlytextwidth]
+    \column{0.48\textwidth}
+      \begin{card}{\textcolor{signal}{Dùng chung} (\sig{shared})}
         \begin{itemize}\setlength\itemsep{1pt}
-          \item tổng event, đếm theo level
-          \item đếm theo code, user, session
-          \item đếm theo cửa sổ thời gian
-          \item \sig{min_ts}, \sig{max_ts}
-          \item số dòng lỗi, cảnh báo
+          \item \sig{bytes}: buffer đầu vào -- chỉ đọc
+          \item \sig{chunks}: danh sách chunk -- chỉ đọc
+          \item \sig{window_ms}, \sig{max_warnings} -- chỉ đọc
+          \item \sig{locals}: mỗi luồng chỉ ghi ô \sig{locals[tid]} của mình
+          \item \sig{team}: ghi một lần trong \sig{single}
+        \end{itemize}
+      \end{card}
+    \column{0.48\textwidth}
+      \begin{card}{\textcolor{accent}{Riêng theo luồng}}
+        \begin{itemize}\setlength\itemsep{1pt}
+          \item \sig{tid} $=$ \sig{omp_get_thread_num()}
+          \item \sig{Stats} cục bộ (\sig{local}) -- mọi chunk luồng nhận đều cộng vào đây
+          \item biến vòng lặp \sig{i}, con trỏ \sig{c}
         \end{itemize}
       \end{card}
   \end{columns}
-  \vskip0.4cm
-  \keymsg{Giảm tranh chấp bằng cách \textbf{tránh ghi chung}, không phải bằng cách khóa từng thao tác đếm (không \sig{critical}, không \sig{atomic}).}
+  \vskip0.3cm
+  \keymsg{Mỗi \sig{Stats} cục bộ được \sig{make_unique} cấp phát riêng $\to$ các bộ đếm của các luồng không nằm chung cache line, tránh \textbf{false sharing}.}
 \end{frame}
 
-\begin{frame}[fragile]{Đồng bộ và gộp các \sig{Stats} cục bộ}
+% ---------------------------------------------------------------------
+\subsection{Đồng bộ giữa các luồng: barrier và atomic}
+% ---------------------------------------------------------------------
+
+\begin{frame}{Các luồng gặp nhau ở đâu? 4 điểm đồng bộ}
+  \centering
+  \begin{tikzpicture}[x=1cm,y=0.45cm,
+      mk/.style={circle,fill=signal,text=white,font=\scriptsize\bfseries,inner sep=1.5pt}]
+    % luồng chính trước và sau vùng song song
+    \draw[line width=2pt,draw=accentdark] (0,0) -- (1.2,0);
+    \draw[line width=2pt,draw=accentdark] (11.4,0) -- (13.6,0);
+    \node[font=\tiny,text=muted,above] at (0.6,0.2) {đọc, chia chunk};
+    \node[font=\tiny,text=muted,above] at (12.5,0.2) {gộp, xuất};
+    % 4 luồng trong vùng song song
+    \foreach \y/\e in {0/9.6,-1.4/8.9,-2.8/9.9,-4.2/8.6} {
+      \draw[draw=accent,line width=0.7pt] (1.2,0) -- (1.6,\y);
+      \draw[line width=2pt,draw=accent!45] (1.6,\y) -- (3.9,\y);
+      \draw[line width=2pt,draw=accent] (4.3,\y) -- (\e,\y);
+      \draw[draw=muted,dotted,line width=1pt] (\e,\y) -- (10.0,\y);
+      \draw[draw=accent,line width=0.7pt] (10.6,\y) -- (11.4,0);
+    }
+    \foreach \y/\t in {0/T0,-1.4/T1,-2.8/T2,-4.2/T3} \node[font=\tiny\bfseries,text=accentdark,anchor=south west,inner sep=1pt] at (4.35,\y+0.1) {\t};
+    \node[font=\tiny,text=violet] at (2.75,0.55) {ghi \sig{team}};
+    \node[font=\tiny,text=muted] at (2.75,-4.9) {tạo \sig{Stats} riêng};
+    \node[font=\tiny,text=accent] at (6.6,-4.9) {parse $+$ đếm các chunk được giao};
+    % các điểm đồng bộ
+    \foreach \x/\n in {1.2/1,4.1/2,10.2/3,11.4/4} {
+      \draw[draw=signal,line width=1.2pt] (\x,0.9) -- (\x,-4.6);
+      \node[mk] at (\x,1.5) {\n};
+    }
+  \end{tikzpicture}
+  \vskip0.2cm
+  \begin{columns}[T,onlytextwidth]
+    \column{0.24\textwidth}
+      \begin{card}{\textcolor{signal}{1} Fork}
+        \sig{omp parallel} tạo nhóm $p$ luồng.
+      \end{card}
+    \column{0.24\textwidth}
+      \begin{card}{\textcolor{signal}{2} Cuối \sig{single}}
+        Barrier ngầm: \sig{team} ghi đúng 1 lần.
+      \end{card}
+    \column{0.24\textwidth}
+      \begin{card}{\textcolor{signal}{3} Cuối \sig{omp for}}
+        Barrier ngầm: mọi chunk đã xong.
+      \end{card}
+    \column{0.24\textwidth}
+      \begin{card}{\textcolor{signal}{4} Join}
+        Kèm \textbf{flush}: luồng chính thấy đủ các \sig{Stats}.
+      \end{card}
+  \end{columns}
+  \vskip-0.1cm
+  {\scriptsize Tất cả là barrier \textbf{ngầm} của OpenMP -- chương trình không viết \sig{omp barrier}, \sig{atomic}, \sig{critical} hay khóa nào. Nét chấm $=$ luồng xong sớm và đang \textbf{chờ}.\par}
+\end{frame}
+
+\begin{frame}{Nếu bỏ barrier thì sao?}
+  \begin{columns}[c,onlytextwidth]
+    \column{0.5\textwidth}
+      \centering
+      \begin{tikzpicture}[x=0.5cm,y=0.5cm]
+        \foreach \y/\e in {0/9,-1.4/6,-2.8/10,-4.2/7} {
+          \draw[line width=3pt,draw=accent] (0,\y) -- (\e,\y);
+        }
+        \draw[draw=bad,line width=1.4pt,dashed] (6.3,1) -- (6.3,-5);
+        \node[font=\scriptsize\bfseries,text=bad,align=center] at (6.3,1.9) {luồng chính bắt đầu gộp\\khi T0, T2, T3 chưa xong};
+        \node[blksig,font=\scriptsize,text width=3.6cm] at (5,-6.6) {Gộp đọc \sig{Stats} đang được ghi};
+      \end{tikzpicture}
+    \column{0.46\textwidth}
+      \begin{card}[colframe=bad]{Hậu quả}
+        \begin{itemize}\setlength\itemsep{1pt}
+          \item \textbf{Data race}: vừa đọc vừa ghi cùng một bảng băm
+          \item Thiếu số đếm của các chunk chưa xong
+          \item Kết quả \textbf{khác nhau mỗi lần chạy}, có thể crash khi bảng băm đang rehash
+        \end{itemize}
+      \end{card}
+      \notemsg{Ví dụ: thêm \sig{nowait} vào \sig{omp for} rồi gộp ngay trong vùng song song. Barrier là thứ đảm bảo ``đếm xong rồi mới cộng''.}
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Vì sao không dùng \sig{atomic} hay \sig{critical}?}
   \begin{columns}[T,onlytextwidth]
     \column{0.5\textwidth}
+      {\scriptsize\textbf{Phản ví dụ} (tài liệu thiết kế, \textbf{không có} trong chương trình):\par}
       \begin{code}
-// ... het vung parallel: barrier ngam
-info.threads_used = team;
-
-ScopedTimer timer(times.merge_seconds);
-Stats result(max_warnings);
-for (const auto& local : locals) {
-    if (local) merge_stats(result, *local);
+Stats global;   // mot bang thong ke chung
+#pragma omp parallel for
+for (long i = 0; i < M; ++i) {
+    // ... duyet tung dong trong chunk i
+    if (parse_line(line, ev)) {
+        #pragma omp critical
+        update_counts(global, ev, W);
+    }
 }
-return result;
 \end{code}
-      \small
-      \sig{omp for} không có \sig{nowait} $\to$ có barrier cuối vòng; ra khỏi \sig{parallel} mọi luồng đã xong.
+    \column{0.47\textwidth}
+      \begin{card}{\sig{atomic} -- không đủ}
+        Chỉ bảo vệ một phép toán trên \textbf{một biến vô hướng} (\sig{x++}, \sig{x += v}). Không bảo vệ được \sig{unordered_map::operator[]} khi chèn khóa mới hoặc rehash.
+      \end{card}
+      \begin{card}{\sig{critical} -- đúng nhưng chậm}
+        Cả $10^6$ sự kiện đều phải vào vùng găng $\to$ phần đếm bị \textbf{tuần tự hóa}, cộng thêm tranh chấp khóa giữa các nhân.
+      \end{card}
+  \end{columns}
+  \vskip0.15cm
+  \keymsg{Cách của nhóm: \textbf{reduction thủ công} -- đếm vào \sig{Stats} cục bộ (0 khóa trong vòng lặp nóng), đồng bộ chỉ bằng barrier, gộp một lần ở cuối.}
+\end{frame}
+
+\begin{frame}{Sau barrier: gộp các \sig{Stats} cục bộ}
+  \begin{columns}[c,onlytextwidth]
+    \column{0.5\textwidth}
+      \centering
+      \begin{tikzpicture}
+        \foreach \t/\y/\c in {0/1.65/accent,1/0.55/ocean,2/-0.55/signal,3/-1.65/violet} {
+          \node[blk,draw=\c,fill=\c!12,line width=0.8pt,text width=1.9cm,font=\scriptsize] (s\t) at (0,\y)
+            {\sig{Stats} của T\t\\[-1pt]{\tiny ERROR $\approx$ 42\,000}};
+          \draw[arr,draw=\c] (s\t.east) -- (2.15,0);
+        }
+        \node[blk,draw=accentdark,fill=accent,text=white,line width=1pt,text width=1.9cm,
+          minimum height=1.4cm,font=\scriptsize\bfseries] (r) at (3.5,0) {\sig{Stats} kết quả\\[-1pt]{\tiny\mdseries ERROR: 167\,994}};
+        \node[font=\scriptsize\bfseries,text=signal] at (2.15,0.35) {$+$};
+        \node[lab,below=0.15cm of r] {luồng chính, tuần tự};
+      \end{tikzpicture}
+      \vskip0.1cm
+      {\scriptsize\muted{Số ERROR của từng luồng là minh họa (khoảng 1/4 tổng); tổng 167\,994 là số thật.}\par}
     \column{0.46\textwidth}
       \begin{card}{\sig{merge_stats} làm gì?}
         \begin{itemize}\setlength\itemsep{1pt}
-          \item Cộng các bộ đếm dòng và mảng theo mã lỗi, theo level
+          \item Cộng các bộ đếm dòng, mảng theo mã lỗi, theo level
           \item Cộng các bảng băm theo khóa (code, user, session, cửa sổ)
           \item \sig{min} / \sig{max} của timestamp
           \item Gộp cảnh báo, giữ các offset nhỏ nhất
         \end{itemize}
       \end{card}
-      \notemsg{Gộp chạy \textbf{tuần tự} trên luồng chính, được bấm giờ riêng (pha \sig{merge}).}
+      \notemsg{Bỏ qua ô \sig{locals} rỗng (OpenMP tạo ít luồng hơn yêu cầu).}
   \end{columns}
 \end{frame}
+
+% ---------------------------------------------------------------------
+\subsection{Tính đúng và giới hạn}
+% ---------------------------------------------------------------------
 
 \begin{frame}{Vì sao kết quả song song khớp tuần tự?}
   \begin{columns}[T,onlytextwidth]
@@ -342,28 +521,24 @@ return result;
   \end{columns}
 \end{frame}
 
-\begin{frame}[fragile]{Tham số chạy song song và giới hạn của thiết kế}
-  \begin{code}
-.\build\logstat.exe --input data\log.log --mode par --threads 8 ^
-    --chunks-per-thread 4 --window 1m --out-dir out\par
-\end{code}
+\begin{frame}{Giới hạn của thiết kế hiện tại}
   \begin{columns}[T,onlytextwidth]
-    \column{0.44\textwidth}
-      \small
-      \begin{tabular}{|l|l|}\hline
-        \sig{--mode par} & chế độ song song\\ \hline
-        \sig{--threads 8} & yêu cầu 8 luồng\\ \hline
-        \sig{--chunks-per-thread 4} & 4 chunk / luồng\\ \hline
-        \sig{--window 1m} & cửa sổ 1 phút\\ \hline
-      \end{tabular}
-    \column{0.52\textwidth}
-      \begin{card}{Giới hạn}
-        \begin{itemize}\setlength\itemsep{0pt}
-          \item Cả file phải nạp vào RAM; đọc file vẫn tuần tự.
-          \item Chunk đều theo byte, không theo thời gian xử lý.
-          \item \sig{static} không chia lại việc khi một luồng chậm.
-          \item Bảng băm riêng mỗi luồng $\to$ tốn bộ nhớ, gộp lâu hơn.
-        \end{itemize}
+    \column{0.48\textwidth}
+      \begin{card}{1. Đọc file vẫn tuần tự}
+        Cả file nạp vào RAM bằng một luồng (89 ms trên 106 MB) $\to$ phần này không tăng tốc được.
+        \\{\color{accent}Hướng cải thiện:} đọc theo khối, chồng lấp đọc với xử lý.
+      \end{card}
+      \begin{card}{2. Gộp tuần tự, tăng theo $p$}
+        Mỗi luồng giữ bảng băm riêng $\to$ \sig{merge} 45 ms ($p$=1) lên 76 ms ($p$=8).
+        \\{\color{accent}Hướng cải thiện:} gộp song song theo cây.
+      \end{card}
+    \column{0.48\textwidth}
+      \begin{card}{3. Chia đều theo byte, lịch tĩnh}
+        Chunk đều về byte chứ không đều về thời gian xử lý; \sig{static} không chia lại việc khi một luồng chậm.
+        \\{\color{accent}Hướng cải thiện:} nhiều chunk nhỏ $+$ \sig{schedule(dynamic)}.
+      \end{card}
+      \begin{card}{4. Tốn thêm bộ nhớ}
+        $p$ bộ bảng băm thay vì 1; cả file có khoảng 83\,000 khóa (user, session, code, cửa sổ $\times$ code), mỗi luồng giữ phần khóa nó gặp.
       \end{card}
   \end{columns}
 \end{frame}
@@ -374,11 +549,11 @@ return result;
     \node[blkacc,text width=2.0cm,minimum height=1.1cm] (a) {Chia dữ liệu theo dòng};
     \node[blkacc,right=of a,text width=2.0cm,minimum height=1.1cm] (b) {Phân phối chunk bằng OpenMP};
     \node[blkacc,right=of b,text width=2.0cm,minimum height=1.1cm] (c) {Thống kê riêng từng luồng};
-    \node[blksig,right=of c,text width=2.0cm,minimum height=1.1cm] (d) {Đồng bộ và gộp kết quả};
+    \node[blksig,right=of c,text width=2.0cm,minimum height=1.1cm] (d) {Barrier rồi gộp kết quả};
     \node[blkmut,right=of d,text width=2.0cm,minimum height=1.1cm] (e) {Kiểm tra rồi xuất báo cáo};
     \foreach \x/\y in {a/b,b/c,c/d,d/e} \draw[arr] (\x) -- (\y);
   \end{tikzpicture}
   \vskip0.6cm
-  \keymsg{\textbf{Kết luận phần 2:} chỉ song song hóa phần parse + đếm; \sig{Stats} cục bộ giúp không cần khóa; kết quả gộp sau khi mọi luồng hoàn tất.\\
+  \keymsg{\textbf{Kết luận phần 2:} chỉ song song hóa phần parse + đếm; \sig{Stats} cục bộ giúp không cần khóa hay \sig{atomic}; đồng bộ duy nhất là các barrier ngầm của OpenMP.\\
   \textbf{Tiếp theo:} đo xem song song nhanh hơn bao nhiêu và kết quả có khớp không.}
 \end{frame}

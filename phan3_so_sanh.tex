@@ -7,7 +7,64 @@
 \setpart{Phần 3 / 3}
 \sectionlabel{Phần 3}
 \section{PHẦN 3 -- So sánh tuần tự và song song}
+
+% ---------------------------------------------------------------------
+\subsection{Cấu hình máy và lựa chọn số luồng}
+% ---------------------------------------------------------------------
+
+\begin{frame}{Cấu hình máy chạy thử nghiệm}
+  \begin{columns}[T,onlytextwidth]
+    \column{0.55\textwidth}
+      \footnotesize
+      \renewcommand{\arraystretch}{1.15}
+      \begin{tabular}{|l|L{4.6cm}|}\hline
+        \rowcolor{accentsoft}\hd{Thành phần} & \hd{Thông số}\\ \hline
+        CPU & Intel Core i5-5200U, 2,2 GHz\\ \hline
+        Số nhân / luồng & \textbf{2 nhân vật lý}, \textbf{4 luồng logic} (Hyper-Threading)\\ \hline
+        Bộ nhớ đệm & L2 256 KB / nhân, L3 3 MB dùng chung\\ \hline
+        RAM & 7,9 GB\\ \hline
+        Hệ điều hành & Windows 10 IoT Enterprise LTSC\\ \hline
+        Trình biên dịch & g++ 16.2 (MSYS2 UCRT64), \sig{-std=c++17 -O3 -fopenmp}\\ \hline
+        OpenMP & \sig{_OPENMP = 202111} (OpenMP 5.2), \sig{libgomp} liên kết tĩnh\\ \hline
+      \end{tabular}
+    \column{0.42\textwidth}
+      \begin{card}{Kiểm tra bằng \sig{tools/omp_check}}
+        \sig{omp_get_num_procs()} $=$ 4\\
+        \sig{omp_get_max_threads()} $=$ 4\\
+        Số luồng thực sự chạy trong nhóm: 4\\[2pt]
+        \muted{Chạy trước khi đo để chắc OpenMP hoạt động đúng.}
+      \end{card}
+      \bignum{2 nhân / 4 luồng}{phần cứng quyết định số luồng có ích}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Chương trình dùng bao nhiêu luồng và vì sao?}
+  \begin{columns}[T,onlytextwidth]
+    \column{0.5\textwidth}
+      \begin{card}{Mặc định của chương trình}
+        Không truyền \sig{--threads} $\to$ dùng \sig{omp_get_max_threads()} $=$ \textbf{số luồng logic của máy} (4 trên máy này). Muốn khác thì truyền \sig{--threads N} (1..1024).
+      \end{card}
+      \begin{card}{Vì sao không chạy nhiều luồng hơn?}
+        Máy chỉ có 4 luồng phần cứng. Luồng thứ 5 trở đi phải \textbf{chia sẻ thời gian} CPU với luồng khác, đồng thời thêm một \sig{Stats} cần gộp $\to$ chậm hơn, không nhanh hơn.
+      \end{card}
+    \column{0.46\textwidth}
+      \footnotesize
+      \renewcommand{\arraystretch}{1.15}
+      \begin{tabular}{|c|L{4.4cm}|}\hline
+        \rowcolor{accentsoft}\hd{$p$} & \hd{Vì sao đo cấu hình này}\\ \hline
+        1 & Chi phí thuần của cơ chế song song (so với \sig{seq})\\ \hline
+        2 & Bằng số \textbf{nhân vật lý}\\ \hline
+        4 & Bằng số \textbf{luồng logic} -- mặc định\\ \hline
+        8 & Gấp đôi phần cứng: kiểm chứng việc thêm luồng quá mức\\ \hline
+      \end{tabular}
+  \end{columns}
+  \vskip0.2cm
+  \keymsg{Số luồng có ích bị giới hạn bởi \textbf{phần cứng}, không bởi chương trình: code chạy được với bất kỳ $p$, nhưng chỉ nhanh lên tới $p = 4$ trên máy này.}
+\end{frame}
+
+% ---------------------------------------------------------------------
 \subsection{Thiết lập phép đo}
+% ---------------------------------------------------------------------
 
 \begin{frame}{Điều kiện so sánh}
   \begin{columns}[T,onlytextwidth]
@@ -22,8 +79,8 @@
         Nội dung & 990\,099 dòng hợp lệ, 9\,901 dòng lỗi (1\%)\\ \hline
         Cấu hình & \sig{seq}; \sig{par} với $p = 1, 2, 4, 8$\\ \hline
         Lặp & 1 lần khởi động (bỏ) + 5 lần đo, lấy \textbf{trung vị}\\ \hline
-        Máy & Intel Core i5-5200U, 2 nhân / 4 luồng\\ \hline
-        Build & Release, MinGW g++, liên kết tĩnh\\ \hline
+        Thứ tự chạy & Vòng ngoài là lần lặp, vòng trong là cấu hình\\ \hline
+        Build & Release, liên kết tĩnh\\ \hline
       \end{tabular}
     \column{0.45\textwidth}
       \begin{card}{Hai loại thời gian (\sig{timing_ms})}
@@ -197,6 +254,10 @@
       \end{itemize}
   \end{columns}
 \end{frame}
+
+% ---------------------------------------------------------------------
+\subsection{Phân tích kết quả}
+% ---------------------------------------------------------------------
 
 \begin{frame}[shrink=5]{Vì sao speedup chỉ khoảng 1,7$\times$?}
   \begin{columns}[T,onlytextwidth]

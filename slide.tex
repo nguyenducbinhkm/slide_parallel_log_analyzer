@@ -22,27 +22,30 @@
 \setbeamertemplate{navigation symbols}{}
 \graphicspath{{./}}
 
-\title[Xử lý log: tuần tự và song song]
+\title[Xử lý và thống kê log hệ thống]
 {Xử Lý Và Thống Kê Log Hệ Thống}
 \subtitle{Tuần tự \textperiodcentered{} Song song với OpenMP \textperiodcentered{} So sánh hiệu năng}
 
-\author[Bình, Sáng]
-{\large Nguyễn Đức Bình \quad Nguyễn Đức Sáng}
-
-\institute[FaMI - HUST]
+% Tên ngắn (trong ngoặc vuông) là chữ hiện ở ô trái của footer
+\author[FaMI - HUST]{}
+\institute[]
 {
-\large GVHD: \textit{(điền tên giảng viên)}
+\large GVHD: \textit{TS.Vũ Thành Nam}
 }
 
 \date[\today]
 {}
 
-\IfFileExists{fami.png}{
-  \logo{}
-  \titlegraphic{\makebox[\textwidth][r]{\includegraphics[height=0.6cm]{fami.png}}}
-}{
-  \logo{}
-}
+\logo{}
+% Logo đặt ở góc phải dưới trang bìa, ngay trên thanh footer
+\newcommand{\familogo}{%
+  \IfFileExists{fami.png}{%
+    \begin{tikzpicture}[remember picture,overlay]
+      \node[anchor=south east,inner sep=0pt]
+        at ([xshift=-0.35cm,yshift=0.38cm]current page.south east)
+        {\includegraphics[height=0.75cm]{fami.png}};
+    \end{tikzpicture}%
+  }{}}
 
 % Header: thanh màu chủ đạo chạy hết chiều ngang, tiêu đề chữ trắng
 \setbeamertemplate{sidebar right}{}
@@ -60,9 +63,57 @@
   \vskip0.15cm
 }
 
+% Mục lục: số "1.2" màu chủ đạo, tên mục thụt lề treo
+\setbeamertemplate{subsection in toc}{%
+  \leavevmode\hangindent=2.1em\hangafter=1
+  \makebox[2.1em][l]{\color{accent}\bfseries\inserttocsectionnumber.\inserttocsubsectionnumber}%
+  {\color{ink}\inserttocsubsection}\par\vskip4pt}
+\setbeamertemplate{subsection in toc shaded}[default][100]
+
+% Thẻ một phần trong mục lục chung: số lớn, tên phần, danh sách mục con
+\newcommand{\partcard}[3]{%
+  \begin{tcolorbox}[enhanced,colback=white,colframe=accent,boxrule=0.7pt,arc=3pt,
+    left=7pt,right=6pt,top=4pt,bottom=4pt,height=5.2cm,valign=top,
+    title={\fontsize{20}{22}\selectfont\bfseries #1\hskip0.6em\normalsize #2},
+    colbacktitle=accent,coltitle=white,toptitle=3pt,bottomtitle=3pt]
+    \footnotesize
+    {\setbeamertemplate{section in toc}{}\tableofcontents[sections={<#3>}]}
+  \end{tcolorbox}}
+
+% Trang mở đầu mỗi phần: số phần lớn bên trái, các mục con bên phải
+\AtBeginSection[]{%
+  \begingroup
+  \setbeamertemplate{footline}{}
+  \setbeamertemplate{section in toc}{}
+  \begin{frame}[plain,noframenumbering,t]
+    \begin{tikzpicture}[remember picture,overlay]
+      \fill[accent] (current page.north west) rectangle ([xshift=5.2cm]current page.south west);
+      \node[anchor=north west,text=white,font=\fontsize{60}{60}\selectfont\bfseries]
+        at ([xshift=0.8cm,yshift=-1.4cm]current page.north west) {0\insertsectionnumber};
+      \node[anchor=north west,text=white,font=\large\bfseries,text width=4cm]
+        at ([xshift=0.8cm,yshift=-3.6cm]current page.north west) {\ktmtpart};
+    \end{tikzpicture}
+    \vspace*{2.0cm}%
+    \hspace*{5.4cm}%
+    \begin{minipage}[t]{9.9cm}
+      \raggedright
+      {\fontsize{15}{19}\selectfont\bfseries\color{ink}\insertsectionhead\par}
+      \vskip0.25cm
+      {\color{accent}\rule{2.5cm}{2pt}\par}
+      \vskip0.35cm
+      \small
+      \tableofcontents[currentsection,sectionstyle=show/hide,subsectionstyle=show/show/hide]
+    \end{minipage}
+  \end{frame}
+  \endgroup
+}
+
 \begin{document}
 
-\frame{\titlepage}
+\begin{frame}
+  \titlepage
+  \familogo
+\end{frame}
 
 \begin{frame}{Thành viên trong nhóm}
   \begin{enumerate}
@@ -71,10 +122,13 @@
   \end{enumerate}
 \end{frame}
 
-\begin{frame}{Mục lục chung}
-  \small
-  \tableofcontents[hideallsubsections,sectionstyle=show]
-  \vskip0.4cm
+\begin{frame}{Mục lục}
+  \begin{columns}[T,onlytextwidth]
+    \column{0.32\textwidth}\partcard{01}{Tuần tự}{1}
+    \column{0.32\textwidth}\partcard{02}{Song song}{2}
+    \column{0.32\textwidth}\partcard{03}{So sánh}{3}
+  \end{columns}
+  \vskip0.15cm
   \keymsg{Cùng một bài toán, cùng một hàm xử lý dòng (\sig{process_buffer}); chỉ khác \textbf{cách chia việc}: một luồng cho cả file, hay nhiều luồng cho nhiều chunk.}
 \end{frame}
 

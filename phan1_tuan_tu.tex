@@ -7,110 +7,114 @@
 \setpart{Phần 1 / 3}
 \sectionlabel{Phần 1}
 \section{PHẦN 1 -- Xử lý tuần tự}
-\subsection{Bài toán và định dạng log}
 
-\begin{frame}{Bối cảnh và bài toán}
-  \begin{columns}[T,onlytextwidth]
-    \column{0.48\textwidth}
-      \begin{card}{Bối cảnh}
-        \begin{itemize}\setlength\itemsep{2pt}
-          \item Hệ thống sinh rất nhiều dòng log khi hoạt động.
-          \item Log chứa thông tin về lỗi, trạng thái, hoạt động người dùng.
-          \item Đọc thủ công hàng triệu dòng: chậm và khó tổng hợp.
-        \end{itemize}
-      \end{card}
-    \column{0.48\textwidth}
-      \begin{card}{Chương trình cần}
-        \begin{itemize}\setlength\itemsep{2pt}
-          \item Đọc một file log có cấu trúc.
-          \item Phân loại dòng hợp lệ / sai định dạng (có mã lỗi).
-          \item Đếm theo level, code, user, session; top-k; cửa sổ thời gian.
-          \item Xuất CSV / JSON để xem và phân tích tiếp.
-        \end{itemize}
-      \end{card}
-  \end{columns}
-  \vskip0.3cm
+% ---------------------------------------------------------------------
+\subsection{Bài toán và định dạng log}
+% ---------------------------------------------------------------------
+
+\begin{frame}{Bài toán: từ hàng triệu dòng log đến con số có ý nghĩa}
   \centering
-  \begin{tikzpicture}[node distance=0.9cm]
-    \node[blkmut,minimum width=2.6cm] (in) {file \sig{.log}\\[-1pt]{\scriptsize hàng triệu dòng}};
-    \node[blkacc,right=of in,minimum width=2.6cm] (p) {\textbf{logstat}\\[-1pt]{\scriptsize seq hoặc par}};
-    \node[blksig,right=of p,minimum width=3.2cm] (out) {CSV + \sig{summary.json}\\[-1pt]{\scriptsize thống kê, top-k, cửa sổ}};
-    \draw[arr] (in) -- (p);
-    \draw[arr] (p) -- (out);
+  \begin{tikzpicture}
+    % đầu vào: vài dòng log
+    \node[blkmut,text width=5.4cm,align=left,font=\ttfamily\tiny,inner sep=6pt] (in) at (0,0) {%
+      2026-12-01T10:00:17.004 ERROR E500 user=bob\\
+      2026-12-01T10:00:17.120 INFO OK user=ann\\
+      2026-12-01T10:00:18.311 WARN W12 session=s07\\
+      2026-13-01T10:00:19.002 INFO OK\\
+      2026-12-01T10:00:19.450 FATAL E900 user=bob\\
+      \dots\ \textrm{1\,000\,000 dòng, 106 MB}};
+    \node[lab,above=2pt of in] {\textbf{Đầu vào:} file log văn bản};
+    % chương trình
+    \node[blkacc,minimum width=2.4cm,minimum height=1.5cm,font=\small] (p) at (5.0,0) {\textbf{logstat}\\[-1pt]{\scriptsize tuần tự hoặc song song}};
+    % đầu ra: các câu hỏi trả lời được
+    \node[blksig,text width=4.3cm,align=left,font=\scriptsize,inner sep=6pt] (out) at (9.6,0) {%
+      \textbf{Bao nhiêu} dòng hợp lệ, bao nhiêu dòng lỗi, lỗi loại gì?\\[2pt]
+      \textbf{Phân bố} theo level, code, user, session?\\[2pt]
+      \textbf{Top-k} code / user / session nhiều nhất?\\[2pt]
+      \textbf{Theo thời gian:} mỗi phút có bao nhiêu sự kiện?};
+    \node[lab,above=2pt of out] {\textbf{Đầu ra:} CSV + \sig{summary.json}};
+    \draw[arr,line width=1.2pt] (in) -- (p);
+    \draw[arr,line width=1.2pt] (p) -- (out);
   \end{tikzpicture}
+  \vskip0.45cm
+  \keymsg{Mục tiêu: đọc và thống kê \textbf{đúng} một file log lớn, rồi làm việc đó \textbf{nhanh hơn} bằng nhiều luồng.}
 \end{frame}
 
-\begin{frame}[fragile]{Cấu trúc một dòng log}
-  \begin{code}
-TIMESTAMP LEVEL CODE [user=ID] [session=ID] [msg="noi dung"]
-\end{code}
-  \vskip-0.1cm
-  \begin{itemize}\setlength\itemsep{1pt}
-    \item \textbf{Bắt buộc:} \sig{TIMESTAMP}, \sig{LEVEL}, \sig{CODE}. \textbf{Tùy chọn:} \sig{user}, \sig{session}, \sig{msg} -- đúng thứ tự này.
-    \item Các trường cách nhau bằng dấu cách hoặc tab.
-  \end{itemize}
-  \vskip0.1cm
-  \begin{code}
-2026-12-01T10:00:17.004 ERROR E500 user=bob session=s02 msg="Database timeout"
-\end{code}
-  \vskip0.05cm
-  \centering\small
-  \begin{tabular}{|l|l|l|l|l|l|}\hline
-    \rowcolor{accentsoft}\hd{Timestamp} & \hd{Level} & \hd{Code} & \hd{User} & \hd{Session} & \hd{Message}\\
-    \hline
-    \sig{2026-12-01T10:00:17.004} & \sig{ERROR} & \sig{E500} & \sig{bob} & \sig{s02} & \sig{Database timeout}\\ \hline
+\begin{frame}{Một dòng log gồm những gì?}
+  \centering
+  \begin{tikzpicture}
+    \node[seg=accent] (ts) at (0,0) {2026-12-01T10:00:17.004};
+    \node[seg=accent,right=3pt of ts.east,anchor=west] (lv) {ERROR};
+    \node[seg=accent,right=3pt of lv.east,anchor=west] (cd) {E500};
+    \node[seg=ocean,right=3pt of cd.east,anchor=west] (us) {user=bob};
+    \node[seg=ocean,right=3pt of us.east,anchor=west] (se) {session=s02};
+    \node[seg=violet,right=3pt of se.east,anchor=west] (ms) {msg=\textquotedbl DB timeout\textquotedbl};
+    \foreach \n/\t/\c in {ts/Timestamp/accent,lv/Level/accent,cd/Code/accent,
+                          us/User/ocean,se/Session/ocean,ms/Message/violet} {
+      \node[tag=\c,below=0.18cm of \n] {\t};
+    }
+    \draw[decorate,decoration={brace,amplitude=5pt},accent,line width=0.9pt]
+      ([yshift=3pt]ts.north west) -- ([yshift=3pt]cd.north east)
+      node[midway,above=6pt,font=\scriptsize\bfseries,text=accent] {bắt buộc, đúng thứ tự};
+    \draw[decorate,decoration={brace,amplitude=5pt},ocean,line width=0.9pt]
+      ([yshift=3pt]us.north west) -- ([yshift=3pt]ms.north east)
+      node[midway,above=6pt,font=\scriptsize\bfseries,text=ocean] {tùy chọn, đúng thứ tự};
+  \end{tikzpicture}
+  \vskip0.5cm
+  \begin{columns}[T,onlytextwidth]
+    \column{0.36\textwidth}
+      \begin{card}[colframe=accent]{Trường bắt buộc}
+        \textbf{Timestamp}: ngày giờ có thật, mili-giây tùy chọn\\
+        \textbf{Level}: DEBUG, INFO, WARN, ERROR, FATAL\\
+        \textbf{Code}: $\le$ 16 ký tự A--Z, 0--9, \_
+      \end{card}
+    \column{0.30\textwidth}
+      \begin{card}[colframe=ocean]{Trường tùy chọn}
+        \textbf{User, Session}: $\le$ 64 ký tự; \texttt{-} nghĩa là không có\\
+        \textbf{Message}: bỏ qua khi thống kê
+      \end{card}
+    \column{0.30\textwidth}
+      \begin{card}{Cả dòng}
+        Cách nhau bằng dấu cách/tab, $\le$ 4096 ký tự. Dòng rỗng là \textbf{dòng trống}, không phải lỗi. Nhận \sig{LF}/\sig{CRLF}, bỏ BOM.
+      \end{card}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Kiểm tra một dòng: dừng ở lỗi đầu tiên}
+  \centering
+  \begin{tikzpicture}[x=1.8cm,
+      st/.style={blk,draw=accent,fill=accentsoft,line width=0.8pt,text width=1.3cm,
+        minimum height=1.05cm,font=\scriptsize},
+      er/.style={font=\tiny\bfseries,text=bad,draw=bad,fill=badsoft,rounded corners=1.5pt,
+        inner sep=2.5pt,align=center}]
+    \foreach \i/\t/\e in {0/{Độ dài,\\khoảng trắng}/{E10 E11},1/Timestamp/{E01 E02},
+                          2/Level/{E03 E04},3/Code/{E05 E06},4/\texttt{user=}/E07,
+                          5/\texttt{session=}/E08,6/{Trường\\còn lại}/E09} {
+      \node[st] (s\i) at (\i,0) {\t};
+      \node[er] (e\i) at (\i,-1.15) {\e};
+      \draw[draw=bad,-{Stealth[length=4pt]},line width=0.7pt] (s\i.south) -- (e\i.north);
+    }
+    \node[blk,draw=accent,fill=accent,text=white,text width=1.1cm,minimum height=1.05cm,
+      font=\scriptsize\bfseries] (ok) at (7,0) {Hợp lệ\\\ding{51}};
+    \foreach \i [evaluate=\i as \j using int(\i+1)] in {0,...,5} \draw[arracc] (s\i) -- (s\j);
+    \draw[arracc] (s6) -- (ok);
+    \node[font=\tiny,text=bad,anchor=west] at (-0.4,-1.75) {sai ở bước nào $\to$ ghi mã lỗi của bước đó và \textbf{dừng}; mỗi dòng lỗi có đúng \textbf{một} mã};
+  \end{tikzpicture}
+  \vskip0.35cm
+  \footnotesize
+  \begin{tabular}{|l|l|}\hline
+    \rowcolor{accentsoft}\hd{Dòng log} & \hd{Kết quả}\\ \hline
+    \sig{2026-12-01T10:00:17.004 ERROR E500 user=bob} & \yes{} hợp lệ\\ \hline
+    \sig{2026-13-01T10:00:17.004 ERROR E500} & \no{} \sig{E02} -- tháng 13 không tồn tại\\ \hline
+    \sig{2026-12-01T10:00:17.004 error E500} & \no{} \sig{E04} -- level phải viết hoa\\ \hline
   \end{tabular}
 \end{frame}
 
-\begin{frame}{Quy tắc từng trường (theo \sig{parser.cpp})}
-  \small
-  \begin{tabularx}{\textwidth}{|L{2.2cm}|X|}\hline
-    \rowcolor{accentsoft}\hd{Trường} & \hd{Quy tắc}\\
-    \hline
-    Timestamp & \sig{YYYY-MM-DDTHH:MM:SS} hoặc \sig{YYYY-MM-DDTHH:MM:SS.mmm}; phải là ngày giờ có thật; không nhận hậu tố múi giờ (\sig{Z}, \sig{+07:00}).\\ \hline
-    Level & Đúng một trong 5 giá trị viết hoa: \sig{DEBUG}, \sig{INFO}, \sig{WARN}, \sig{ERROR}, \sig{FATAL}.\\ \hline
-    Code & Bắt buộc, tối đa 16 ký tự, chỉ gồm chữ hoa, chữ số và \sig{_}.\\ \hline
-    User / Session & Không bắt buộc; tối đa 64 ký tự \sig{[A-Za-z0-9_.-]}; giá trị \sig{-} nghĩa là ``không có''.\\ \hline
-    Message & \sig{msg="..."}, tùy chọn; \textbf{không} dùng làm khóa thống kê.\\ \hline
-    Cả dòng & Không quá 4096 ký tự; không bắt đầu bằng khoảng trắng.\\ \hline
-  \end{tabularx}
-\end{frame}
+% ---------------------------------------------------------------------
+\subsection{Thuật toán tuần tự}
+% ---------------------------------------------------------------------
 
-\begin{frame}{Dòng sai định dạng: 11 mã lỗi}
-  \begin{columns}[T,onlytextwidth]
-    \column{0.49\textwidth}
-      \small
-      \begin{tabular}{|l|l|}\hline
-        \rowcolor{accentsoft}\hd{Mã} & \hd{Ý nghĩa}\\
-        \hline
-        \sig{E01} & Timestamp sai mẫu\\ \hline
-        \sig{E02} & Giá trị thời gian không hợp lệ\\ \hline
-        \sig{E03} & Thiếu level\\ \hline
-        \sig{E04} & Level không hợp lệ\\ \hline
-        \sig{E05} & Thiếu code\\ \hline
-        \sig{E06} & Code không hợp lệ\\ \hline
-      \end{tabular}
-    \column{0.49\textwidth}
-      \small
-      \begin{tabular}{|l|l|}\hline
-        \rowcolor{accentsoft}\hd{Mã} & \hd{Ý nghĩa}\\
-        \hline
-        \sig{E07} & User không hợp lệ\\ \hline
-        \sig{E08} & Session không hợp lệ\\ \hline
-        \sig{E09} & Trường lạ hoặc sai thứ tự\\ \hline
-        \sig{E10} & Dòng quá dài ($>4096$)\\ \hline
-        \sig{E11} & Dòng bắt đầu bằng khoảng trắng\\ \hline
-      \end{tabular}
-  \end{columns}
-  \vskip0.15cm
-  \notemsg{Mỗi dòng lỗi chỉ nhận \textbf{một} mã -- mã của bước kiểm tra đầu tiên bị sai.\\
-    Hỗ trợ thêm: dòng rỗng / chỉ có dấu cách, tab $\to$ \textbf{dòng trống} (không phải lỗi) \textperiodcentered{}
-    \sig{LF} và \sig{CRLF} \textperiodcentered{} dòng cuối không cần \sig{\n} \textperiodcentered{} bỏ qua UTF-8 BOM.}
-\end{frame}
-
-\subsection{Quy trình xử lý tuần tự}
-
-\begin{frame}{Sơ đồ tổng quát}
+\begin{frame}{Luồng xử lý tổng quát}
   \centering
   \begin{tikzpicture}[x=2.07cm]
     \foreach \i/\t/\dc/\fc in {0/Đọc tham số/line/panel,1/Đọc file vào bộ nhớ/signal/signalsoft,
@@ -125,237 +129,189 @@ TIMESTAMP LEVEL CODE [user=ID] [session=ID] [msg="noi dung"]
     \draw[decorate,decoration={brace,mirror,amplitude=4pt},accent,line width=0.8pt]
       ([yshift=-0.15cm]n2.south west) -- ([yshift=-0.15cm]n4.south east)
       node[midway,below=5pt,font=\scriptsize\bfseries,text=accent,align=center]
-      {\sig{process_buffer}\\[-1pt]{\mdseries pha \sig{parse_count} -- phần nặng nhất}};
+      {\sig{process_buffer}\\[-1pt]{\mdseries 81\% thời gian chạy -- phần nặng nhất}};
     \node[lab,below=0.25cm of n1] {pha \sig{read}};
     \node[lab,below=0.25cm of n6] {pha \sig{topk},\\\sig{window}, \sig{output}};
   \end{tikzpicture}
   \vskip0.5cm
-  \keymsg{Mỗi pha được bấm giờ riêng bằng \sig{ScopedTimer} và ghi vào \sig{summary.json} (\sig{timing_ms}) -- dùng lại khi so sánh ở Phần 3.}
+  \keymsg{Mỗi pha được bấm giờ riêng và ghi vào \sig{summary.json} -- đây là cơ sở để so sánh ở Phần 3.}
 \end{frame}
 
-\begin{frame}[fragile]{Bước 1 -- Nhận tham số chạy}
-  \begin{code}
-.\build\logstat.exe --input tests\data\sample.log --mode seq --out-dir out\seq
-\end{code}
+\begin{frame}{Thuật toán tuần tự (mã giả)}
   \begin{columns}[T,onlytextwidth]
-    \column{0.55\textwidth}
-      \small
-      \begin{tabular}{|l|l|}\hline
-        \rowcolor{accentsoft}\hd{Tham số} & \hd{Ý nghĩa (mặc định)}\\
-        \hline
-        \sig{--input} & file log cần đọc (bắt buộc)\\ \hline
-        \sig{--mode} & \sig{seq} hoặc \sig{par} (\sig{par})\\ \hline
-        \sig{--out-dir} & thư mục kết quả (\sig{out})\\ \hline
-        \sig{--format} & \sig{csv}, \sig{json}, \sig{all}, \sig{none} (\sig{all})\\ \hline
-        \sig{--k} & số phần tử top-k (10)\\ \hline
-        \sig{--window} & độ dài cửa sổ thời gian (1 phút)\\ \hline
-        \sig{--max-warnings} & số cảnh báo giữ lại (10)\\ \hline
-      \end{tabular}
-    \column{0.42\textwidth}
-      \begin{card}{Mã thoát}
-        \begin{tabular}{|c|l|}\hline
-          \sig{0} & thành công\\ \hline
-          \sig{1} & lỗi nội bộ\\ \hline
-          \sig{2} & tham số sai\\ \hline
-          \sig{3} & lỗi file đầu vào\\ \hline
-          \sig{4} & lỗi ghi đầu ra\\ \hline
-          \sig{5} & thiếu bộ nhớ\\ \hline
-        \end{tabular}
-      \end{card}
-  \end{columns}
-\end{frame}
-
-\begin{frame}{Bước 2 -- Đọc file vào bộ nhớ}
-  \begin{columns}[c,onlytextwidth]
-    \column{0.5\textwidth}
-      \begin{itemize}\setlength\itemsep{3pt}
-        \item Mở file ở chế độ \textbf{nhị phân}, đọc \textbf{toàn bộ} vào một \sig{Buffer} liên tục.
-        \item Kiểm tra mở được và đọc đủ số byte; lỗi $\to$ mã thoát 3.
-        \item Nếu đầu file có UTF-8 BOM (\sig{EF BB BF}): \sig{base() = 3}, mọi bước sau bắt đầu từ \sig{base()}.
-        \item Thời gian đọc được tính vào pha \sig{read}.
-      \end{itemize}
-    \column{0.46\textwidth}
-      \centering
-      \begin{tikzpicture}[x=0.5cm,y=0.5cm]
-        \fill[signalsoft] (0,0) rectangle (1.2,1.2);
-        \draw[signal] (0,0) rectangle (1.2,1.2);
-        \node[font=\tiny,text=signal] at (0.6,0.6) {BOM};
-        \foreach \x/\w in {1.2/2.6,3.8/1.8,5.6/3.0,8.6/1.6} {
-          \fill[accentsoft] (\x,0) rectangle ++(\w,1.2);
-          \draw[accent] (\x,0) rectangle ++(\w,1.2);
-          \fill[accent] (\x+\w-0.25,0.25) rectangle ++(0.15,0.7);
-        }
-        \draw[arracc] (1.2,-0.9) node[below,font=\tiny,text=accent]{\sig{base()}} -- (1.2,-0.1);
-        \draw[arr] (10.2,-0.9) node[below,font=\tiny,text=muted]{\sig{size()}} -- (10.2,-0.1);
-        \node[lab] at (5.1,2.0) {một vùng nhớ liên tục; vạch đậm = \sig{\n}};
-      \end{tikzpicture}
-  \end{columns}
-  \vskip0.4cm
-  \notemsg{Giới hạn: file phải vừa RAM (file 1 GB cần $\approx$ 1 GB bộ nhớ cho buffer).}
-\end{frame}
-
-\begin{frame}[fragile]{Bước 3 -- Chế độ tuần tự: \sig{run_seq}}
-  \begin{code}
-Stats run_seq(const Buffer& buf, std::int64_t window_ms, std::size_t max_warnings) {
-    Stats st(max_warnings);
-    // Ban tuan tu = truong hop rieng M = 1 chunk, p = 1 luong cua ban song song
-    process_buffer(buf.view(), buf.base(), buf.size(), window_ms, st);
-    return st;   // tra ve theo gia tri: move, khong sao chep bang bam
-}
-\end{code}
-  \begin{itemize}\setlength\itemsep{2pt}
-    \item Tạo \textbf{một} bộ \sig{Stats}, gọi \sig{process_buffer} \textbf{một lần} trên đoạn \sig{[base, size)}.
-    \item Toàn bộ dữ liệu do một luồng xử lý, không có bước gộp.
-  \end{itemize}
-  \keymsg{Bản song song dùng lại đúng hàm \sig{process_buffer} này cho từng chunk $\Rightarrow$ cùng logic, dễ đối chiếu kết quả.}
-\end{frame}
-
-\begin{frame}[fragile]{Bước 4 -- Duyệt từng dòng: \sig{process_buffer}}
-  \begin{columns}[T,onlytextwidth]
-    \column{0.58\textwidth}
-      \begin{code}
-while (pos < end) {
-    const size_t line_off = pos;   // offset dau dong
-    const string_view line = next_line(buf, pos);
-    ++st.physical_lines;
-    if (is_blank(line)) { ++st.blank_lines; continue; }
-    ++st.total_lines;
-    Event ev;
-    const Reason r = parse_line(line, ev);
-    if (r != Reason::Ok) {
-        ++st.malformed_lines;
-        ++st.malformed_by_reason[(size_t)r];
-        add_warning(st, line_off, r);
-        continue;
-    }
-    update_counts(st, ev, window_ms);
-}
-\end{code}
-    \column{0.39\textwidth}
-      \centering
-      \begin{tikzpicture}[node distance=0.42cm]
-        \node[blkmut,text width=2.8cm] (a) {\sig{next_line}\\[-1pt]{\scriptsize bỏ \sig{\r} nếu CRLF}};
-        \node[blkmut,below=of a,text width=2.8cm] (b) {dòng trống?};
-        \node[blkacc,below=of b,text width=2.8cm] (c) {\sig{parse_line}};
-        \node[blksig,below left=0.42cm and -1.1cm of c,text width=1.45cm,font=\scriptsize] (d) {lỗi: đếm mã + cảnh báo};
-        \node[blkacc,below right=0.42cm and -1.1cm of c,text width=1.45cm,font=\scriptsize] (e) {hợp lệ: \sig{update_counts}};
-        \draw[arr] (a) -- (b);
-        \draw[arr] (b) -- node[right,lab]{không} (c);
-        \draw[arr] (c) -- (d);
-        \draw[arr] (c) -- (e);
-        \draw[arr] (b.east) -- ++(0.35,0) node[right,lab]{có: \sig{blank_lines}};
-      \end{tikzpicture}
-  \end{columns}
-\end{frame}
-
-\begin{frame}{Bước 5 -- Parse, mã lỗi và cảnh báo}
-  \begin{columns}[T,onlytextwidth]
-    \column{0.48\textwidth}
-      \begin{card}{\sig{parse_line} kiểm tra theo thứ tự}
+    \column{0.56\textwidth}
+      \begin{card}{\sig{LOGSTAT-SEQ(file, W, k)}}
         \begin{enumerate}\setlength\itemsep{1pt}
-          \item Độ dài dòng, khoảng trắng đầu dòng
-          \item Timestamp: mẫu, rồi giá trị
-          \item Level, rồi code
-          \item \sig{user=}, \sig{session=}, \sig{msg=} (đúng thứ tự)
+          \item $B \gets$ đọc toàn bộ file; bỏ qua BOM nếu có
+          \item $S \gets$ \sig{Stats} rỗng
+          \item \textbf{với mỗi} dòng $\ell$ trong $B$:
+            \begin{itemize}
+              \item dòng trống $\to$ \sig{blank_lines++}
+              \item $r \gets$ \sig{parse_line}$(\ell)$
+              \item $r$ lỗi $\to$ đếm mã lỗi, ghi cảnh báo
+              \item $r$ hợp lệ $\to$ \sig{update_counts}$(S, \text{event}, W)$
+            \end{itemize}
+          \item kiểm tra bất biến của $S$
+          \item top-$k$ code/user/session; bảng cửa sổ
+          \item ghi CSV / \sig{summary.json}
         \end{enumerate}
-        Dừng ở lỗi đầu tiên $\Rightarrow$ một dòng chỉ có một mã.
       \end{card}
-    \column{0.48\textwidth}
-      \begin{card}{Cảnh báo (\sig{add_warning})}
+    \column{0.4\textwidth}
+      \begin{card}{Độ phức tạp}
         \begin{itemize}\setlength\itemsep{1pt}
-          \item Lưu \textbf{byte offset đầu dòng} + mã lỗi, để tìm lại vị trí trong file.
-          \item Chỉ giữ tối đa \sig{--max-warnings} cảnh báo có offset \textbf{nhỏ nhất}.
-          \item Chỉ ghi nhớ trong lúc đếm; in ra sau, ngoài vùng đo thời gian.
+          \item Thời gian: $O(N)$ với $N$ dòng (mỗi dòng parse 1 lần, cập nhật bảng băm $O(1)$ trung bình)
+          \item Top-$k$: $O(K \log k)$ bằng \sig{partial_sort}
+          \item Bộ nhớ: $O(|B| + K)$, $K$ $=$ số khóa khác nhau
         \end{itemize}
       \end{card}
-  \end{columns}
-  \vskip0.25cm
-  \centering\small
-  \begin{tabular}{|l|l|}\hline
-    \sig{2026-12-01T10:00:17.004 ERROR E500 user=bob} & \yes{} hợp lệ\\ \hline
-    \sig{2026-13-01T10:00:17.004 ERROR E500} & \no{} \sig{E02}: tháng 13 không tồn tại\\ \hline
-    \sig{2026-12-01T10:00:17.004 error E500} & \no{} \sig{E04}: level phải viết hoa\\ \hline
-  \end{tabular}
-\end{frame}
-
-\subsection{Thống kê và kết quả}
-
-\begin{frame}[shrink=6]{Những gì được thống kê (\sig{Stats})}
-  \begin{columns}[T,onlytextwidth]
-    \column{0.48\textwidth}
-      \begin{card}{Đếm dòng}
-        \begin{itemize}\setlength\itemsep{1pt}
-          \item \sig{physical_lines}, \sig{blank_lines}, \sig{total_lines}
-          \item \sig{valid_events}, \sig{malformed_lines}
-          \item \sig{malformed_by_reason[E01..E11]}
-        \end{itemize}
-      \end{card}
-      \begin{card}{Theo khóa (\sig{unordered_map})}
-        \begin{itemize}\setlength\itemsep{1pt}
-          \item \sig{count_by_level} (mảng 5 ô), \sig{count_by_code}
-          \item \sig{count_by_user}, \sig{count_by_session}
-          \item số event thiếu user / thiếu session
-        \end{itemize}
-      \end{card}
-    \column{0.48\textwidth}
-      \begin{card}{Theo thời gian}
-        \begin{itemize}\setlength\itemsep{1pt}
-          \item Cửa sổ: \sig{w = floor_div(ts_ms, window_ms)}
-          \item \sig{count_by_window_code[(w, code)]}
-          \item \sig{count_by_window_level[w][level]}
-          \item \sig{min_ts}, \sig{max_ts}
-        \end{itemize}
-      \end{card}
-      \begin{card}{Sau khi đếm xong}
-        \begin{itemize}\setlength\itemsep{1pt}
-          \item \textbf{Top-k} code / user / session (\sig{--k}, mặc định 10)
-          \item Bảng cửa sổ theo code hoặc level (\sig{--window-by})
-        \end{itemize}
-      \end{card}
+      \notemsg{Bước 3 chính là \sig{process_buffer} -- hàm được bản song song tái sử dụng nguyên vẹn.}
   \end{columns}
 \end{frame}
 
-\begin{frame}{Kiểm tra tính nhất quán (\sig{check_invariants})}
-  Trước khi xuất kết quả, chương trình tự kiểm tra các đẳng thức:
-  \vskip0.2cm
-  \small
-  \begin{tabularx}{\textwidth}{|l|X|c|}\hline
-    \rowcolor{accentsoft}\hd{Mã} & \hd{Đẳng thức} & \\
-    \hline
-    I1 & \sig{physical_lines = total_lines + blank_lines} & \yes\\ \hline
-    I2 & \sig{total_lines = valid_events + malformed_lines} & \yes\\ \hline
-    I3 & tổng \sig{malformed_by_reason} = \sig{malformed_lines} (ô \sig{Ok} luôn bằng 0) & \yes\\ \hline
-    I5 & tổng theo code = tổng theo level = tổng các cửa sổ = \sig{valid_events} & \yes\\ \hline
-    I6 & tổng theo user $+$ số event thiếu user $=$ \sig{valid_events} (tương tự session) & \yes\\ \hline
-  \end{tabularx}
+\begin{frame}{Đọc file: một vùng nhớ liên tục}
+  \centering
+  \begin{tikzpicture}[x=0.82cm,y=0.82cm]
+    \fill[signalsoft] (0,0) rectangle (1.3,1.2);
+    \draw[signal,line width=0.8pt] (0,0) rectangle (1.3,1.2);
+    \node[font=\scriptsize\bfseries,text=signal] at (0.65,0.6) {BOM};
+    \foreach \x/\w/\n in {1.3/3.0/1,4.3/2.2/2,6.5/3.6/3,10.1/2.0/4,12.1/2.6/5} {
+      \fill[accentsoft] (\x,0) rectangle ++(\w,1.2);
+      \draw[accent,line width=0.8pt] (\x,0) rectangle ++(\w,1.2);
+      \fill[accent] (\x+\w-0.22,0.25) rectangle ++(0.13,0.7);
+      \node[font=\scriptsize] at (\x+\w/2-0.1,0.6) {dòng \n};
+    }
+    \draw[arracc,line width=1pt] (1.3,-1.0) node[below,font=\scriptsize\bfseries,text=accent]{\sig{base()}: bắt đầu dữ liệu} -- (1.3,-0.1);
+    \draw[arr,line width=1pt] (14.7,-1.0) node[below,font=\scriptsize,text=muted]{\sig{size()}} -- (14.7,-0.1);
+    \node[font=\scriptsize,text=muted] at (7.4,1.7) {vạch đậm $=$ ký tự xuống dòng \sig{\n}};
+  \end{tikzpicture}
   \vskip0.3cm
-  \keymsg{Nếu vi phạm: báo lỗi nội bộ (mã thoát 1) thay vì xuất số liệu sai. Bất biến này cũng là ``lưới an toàn'' cho bản song song.}
+  \begin{columns}[T,onlytextwidth]
+    \column{0.31\textwidth}
+      \bignum{1 lần đọc}{đọc nhị phân cả file vào \sig{Buffer}}
+    \column{0.31\textwidth}
+      \bignum{0 bản sao}{các bước sau chỉ dùng \sig{string_view} trỏ vào buffer}
+    \column{0.31\textwidth}
+      \bignum{89 ms}{đọc file 106 MB (pha \sig{read})}
+  \end{columns}
+  \vskip0.15cm
+  \notemsg{Đánh đổi: file phải vừa RAM; đổi lại, nhiều luồng cùng đọc một vùng nhớ mà không sao chép.}
 \end{frame}
 
-\begin{frame}{Kết quả đầu ra}
-  \begin{columns}[T,onlytextwidth]
-    \column{0.46\textwidth}
-      \begin{card}{CSV (\sig{--format csv} hoặc \sig{all})}
-        \sig{counts_by_level.csv}\\
-        \sig{counts_by_code.csv}\\
-        \sig{counts_by_user.csv}\\
-        \sig{counts_by_session.csv}\\
-        \sig{topk_code.csv}, \sig{topk_user.csv}, \sig{topk_session.csv}\\
-        \sig{windows.csv}, \sig{windows_total.csv}
-      \end{card}
-    \column{0.5\textwidth}
-      \begin{card}{\sig{summary.json} (\sig{--format json} hoặc \sig{all})}
-        \begin{itemize}\setlength\itemsep{1pt}
-          \item \sig{run}: file, chế độ, số luồng, số chunk, tham số
-          \item \sig{counts}: số dòng, lỗi theo mã, theo level, \dots
-          \item \sig{topk}: code, user, session
-          \item \sig{windows}: thống kê theo cửa sổ
-          \item \sig{timing_ms}: thời gian từng pha, \sig{total}, \sig{compute}
-        \end{itemize}
+\begin{frame}{Bên trong vòng lặp: mỗi dòng đi một trong ba nhánh}
+  \centering
+  \begin{tikzpicture}[node distance=0.55cm and 0.9cm]
+    \node[blkmut,text width=2.4cm,minimum height=1.0cm] (a) {Lấy dòng tiếp theo\\[-1pt]{\scriptsize bỏ \sig{\r} nếu CRLF}};
+    \node[blkmut,right=of a,text width=2.0cm,minimum height=1.0cm] (b) {Dòng trống?};
+    \node[blkacc,right=of b,text width=2.0cm,minimum height=1.0cm] (c) {\sig{parse_line}};
+    \node[blkmut,above right=0.15cm and 0.9cm of c,text width=3.6cm,align=left,font=\scriptsize] (ok)
+      {\textbf{Hợp lệ} $\to$ \sig{update_counts}: cộng level, code, user, session, cửa sổ};
+    \node[blksig,below right=0.15cm and 0.9cm of c,text width=3.6cm,align=left,font=\scriptsize] (bad)
+      {\textbf{Lỗi} $\to$ cộng mã lỗi E01--E11, ghi cảnh báo kèm vị trí byte};
+    \node[blkmut,below=0.9cm of b,text width=2.6cm,font=\scriptsize] (bl) {\textbf{Trống} $\to$ \sig{blank_lines++}};
+    \draw[arr] (a) -- (b);
+    \draw[arr] (b) -- node[above,lab]{không} (c);
+    \draw[arr] (b) -- node[right,lab]{có} (bl);
+    \draw[arracc] (c.east) -- (ok.west);
+    \draw[arrsig] (c.east) -- (bad.west);
+    \draw[arr,dashed] (ok.north) |- ++(0,0.45) -| (a.north) node[pos=0.25,above,lab]{dòng kế tiếp};
+  \end{tikzpicture}
+  \vskip0.4cm
+  \begin{columns}[c,onlytextwidth]
+    \column{0.58\textwidth}
+      \keymsg{\sig{run_seq} chỉ gọi \sig{process_buffer} \textbf{một lần} cho cả vùng \sig{[base, size)} với \textbf{một} bộ \sig{Stats}.}
+    \column{0.38\textwidth}
+      {\scriptsize\muted{Cảnh báo chỉ giữ \sig{--max-warnings} dòng lỗi đầu tiên (offset nhỏ nhất) để báo lại cho người dùng.}\par}
+  \end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\subsection{Thống kê và kết quả}
+% ---------------------------------------------------------------------
+
+\begin{frame}{Một sự kiện hợp lệ được đếm vào đâu?}
+  \centering
+  \begin{tikzpicture}
+    \node[blkacc,text width=4.2cm,align=left,font=\ttfamily\scriptsize,inner sep=7pt] (ev) at (0,0)
+      {2026-12-01T10:00:17.004\\ERROR E500\\user=bob session=s02};
+    \node[lab,above=2pt of ev] {\textbf{1 sự kiện} sau khi parse};
+    \foreach \y/\k/\v in {1.9/Theo level/{ERROR \quad $+1$},
+                          1.15/Theo code/{E500 \quad $+1$},
+                          0.4/Theo user/{bob \quad $+1$},
+                          -0.35/Theo session/{s02 \quad $+1$},
+                          -1.1/Theo cửa sổ 1 phút/{[10:00, 10:01) $\times$ E500 \quad $+1$},
+                          -1.85/Khoảng thời gian/{cập nhật \sig{min_ts}, \sig{max_ts}}} {
+      \node[blk,anchor=west,text width=2.3cm,align=left,font=\scriptsize\bfseries,text=accentdark] (kk) at (4.0,\y) {\k};
+      \node[blk,anchor=west,text width=4.1cm,align=left,font=\scriptsize,draw=accent] at (6.75,\y) {\v};
+      \draw[arracc] (ev.east) -- (kk.west);
+    }
+  \end{tikzpicture}
+  \vskip0.3cm
+  \keymsg{Mọi bộ đếm đều là \textbf{phép cộng} -- đếm từng phần rồi cộng lại vẫn ra đúng kết quả. Đây là chìa khóa để song song hóa.}
+\end{frame}
+
+\begin{frame}{Tự kiểm tra trước khi xuất: các bất biến}
+  \begin{columns}[c,onlytextwidth]
+    \column{0.56\textwidth}
+      \centering
+      \begin{tikzpicture}[nd/.style={blk,text width=2.2cm,minimum height=0.9cm,font=\scriptsize}]
+        \node[nd,draw=accent,fill=accentsoft] (ph) at (0,0) {\textbf{1\,000\,000}\\dòng vật lý};
+        \node[nd] (bl) at (-2.0,-1.45) {\textbf{0}\\dòng trống};
+        \node[nd,draw=accent,fill=accentsoft] (to) at (2.0,-1.45) {\textbf{1\,000\,000}\\dòng có nội dung};
+        \node[nd,draw=accent,fill=accentsoft] (va) at (0.6,-2.9) {\textbf{990\,099}\\sự kiện hợp lệ};
+        \node[nd,draw=signal,fill=signalsoft] (ma) at (3.4,-2.9) {\textbf{9\,901}\\dòng lỗi};
+        \draw[arr] (ph) -- (bl); \draw[arr] (ph) -- (to);
+        \draw[arr] (to) -- (va); \draw[arr] (to) -- (ma);
+        \node[font=\scriptsize\bfseries,text=accent] at (0,-0.85) {I1};
+        \node[font=\scriptsize\bfseries,text=accent] at (2.0,-2.3) {I2};
+      \end{tikzpicture}
+    \column{0.41\textwidth}
+      \begin{card}{Các đẳng thức được kiểm tra}
+        \textbf{I1}: vật lý $=$ trống $+$ có nội dung\\
+        \textbf{I2}: có nội dung $=$ hợp lệ $+$ lỗi\\
+        \textbf{I3}: dòng lỗi $=$ tổng E01--E11\\
+        \textbf{I5}: tổng theo level $=$ theo code $=$ theo cửa sổ $=$ 990\,099\\
+        \textbf{I6}: tổng theo user $+$ số event thiếu user $=$ 990\,099
       \end{card}
   \end{columns}
-  \vskip0.2cm
-  \notemsg{Demo: chạy lệnh $\to$ xem báo cáo tóm tắt trong terminal $\to$ mở thư mục \sig{out\seq} $\to$ mở một file CSV hoặc \sig{summary.json}.}
+  \vskip0.3cm
+  \keymsg{Số liệu thật của file 1 triệu dòng. Nếu một đẳng thức sai, chương trình dừng với lỗi nội bộ thay vì xuất số liệu sai -- và đây cũng là ``lưới an toàn'' cho bản song song.}
+\end{frame}
+
+\begin{frame}{Kết quả trên file 1 triệu dòng}
+  \begin{columns}[c,onlytextwidth]
+    \column{0.52\textwidth}
+      \centering
+      \begin{tikzpicture}
+        \begin{axis}[slidechart,width=7.4cm,height=5.0cm,
+          xbar,bar width=0.42cm,
+          ytick={0,1,2,3,4},yticklabels={FATAL,DEBUG,WARN,ERROR,INFO},
+          xmin=0,xmax=760000,enlarge y limits=0.15,enlarge x limits=false,
+          xmajorgrids,ymajorgrids=false,
+          xtick={0,200000,400000,600000},xticklabels={0,200k,400k,600k},scaled x ticks=false,
+          title={Số sự kiện theo level},
+          nodes near coords,nodes near coords style={font=\tiny,text=ink},
+          every node near coord/.append style={/pgf/number format/fixed,/pgf/number format/1000 sep={\,}}]
+          \addplot[fill=accent!75,draw=accent] coordinates
+            {(29563,0) (49599,1) (148684,2) (167994,3) (594259,4)};
+        \end{axis}
+      \end{tikzpicture}
+    \column{0.45\textwidth}
+      \footnotesize
+      \begin{tabular}{|c|l|r|}\hline
+        \rowcolor{accentsoft}\hd{\#} & \hd{Top code} & \hd{Số lần}\\ \hline
+        1 & \sig{E034} & 20\,130\\ \hline
+        2 & \sig{E004} & 20\,093\\ \hline
+        3 & \sig{E017} & 20\,044\\ \hline
+        4 & \sig{E002} & 20\,039\\ \hline
+        5 & \sig{OK} & 19\,987\\ \hline
+      \end{tabular}
+      \vskip0.2cm
+      {\scriptsize 50 code \textperiodcentered{} 1\,000 user \textperiodcentered{} 10\,000 session \textperiodcentered{} 1\,440 cửa sổ 1 phút (khoảng 690 sự kiện / phút)\par}
+      \vskip0.1cm
+      {\scriptsize\muted{Dữ liệu tổng hợp sinh bằng \sig{loggen} (seed 42), code phân bố đều nên top code gần bằng nhau.}\par}
+  \end{columns}
+  \vskip0.15cm
+  \notemsg{Kết quả được ghi thành 9 file CSV (đếm, top-k, cửa sổ) và một \sig{summary.json} chứa cả số liệu lẫn thời gian từng pha.}
 \end{frame}
 
 \begin{frame}{Kiểm thử và chuyển tiếp}
@@ -369,9 +325,9 @@ while (pos < end) {
         \end{itemize}
       \end{card}
     \column{0.40\textwidth}
-      \bignum{1 luồng}{chế độ tuần tự: nền tảng đúng để đối chiếu}
+      \bignum{1 luồng}{chế độ tuần tự: chuẩn đúng để đối chiếu}
   \end{columns}
   \vskip0.3cm
-  \keymsg{\textbf{Kết luận phần 1:} tuần tự = đọc, parse, đếm toàn bộ file bằng một luồng.\\
+  \keymsg{\textbf{Kết luận phần 1:} tuần tự $=$ đọc, parse, đếm toàn bộ file bằng một luồng; mọi bộ đếm đều cộng được.\\
   \textbf{Tiếp theo:} chia cùng công việc đó cho nhiều luồng bằng OpenMP.}
 \end{frame}
