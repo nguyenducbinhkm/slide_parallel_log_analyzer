@@ -129,7 +129,7 @@
     \draw[decorate,decoration={brace,mirror,amplitude=4pt},accent,line width=0.8pt]
       ([yshift=-0.15cm]n2.south west) -- ([yshift=-0.15cm]n4.south east)
       node[midway,below=5pt,font=\scriptsize\bfseries,text=accent,align=center]
-      {\sig{process_buffer}\\[-1pt]{\mdseries 81\% thời gian chạy -- phần nặng nhất}};
+      {\sig{process_buffer}\\[-1pt]{\mdseries 85\% thời gian chạy -- phần nặng nhất}};
     \node[lab,below=0.25cm of n1] {pha \sig{read}};
     \node[lab,below=0.25cm of n6] {pha \sig{topk},\\\sig{window}, \sig{output}};
   \end{tikzpicture}
@@ -191,7 +191,7 @@
     \column{0.31\textwidth}
       \bignum{0 bản sao}{các bước sau chỉ dùng \sig{string_view} trỏ vào buffer}
     \column{0.31\textwidth}
-      \bignum{89 ms}{đọc file 106 MB (pha \sig{read})}
+      \bignum{103 ms}{đọc file 106 MB (pha \sig{read})}
   \end{columns}
   \vskip0.15cm
   \notemsg{Đánh đổi: file phải vừa RAM; đổi lại, nhiều luồng cùng đọc một vùng nhớ mà không sao chép.}
